@@ -85,3 +85,20 @@ runuser -u "$compte" -- vim -N -es -c 'qa!' </dev/null || echec "vim refuse le .
 ok "vim lit le .vimrc"
 tmux -L verif -f "$maison/.tmux.conf" new-session -d \; kill-server || echec "tmux refuse sa configuration"
 ok "tmux lit sa configuration"
+
+# MOTD dans un terminal du bureau : sans tmux, à l'ouverture ; avec tmux, dans
+# la première fenêtre de la session seulement.
+zsh_de 'true' | grep -q "N E T W O R K" || echec "MOTD absent d'un terminal sans tmux"
+ok "MOTD à l'ouverture d'un terminal sans tmux"
+tmux_de() { runuser -u "$compte" -- env HOME="$maison" TERM=xterm-256color tmux -L verif-motd "$@"; }
+tmux_de new-session -d -s essai -x 120 -y 40
+sleep 3
+tmux_de capture-pane -p -t essai:1 | grep -q "N E T W O R K" || { tmux_de kill-server; echec "MOTD absent de la première fenêtre tmux"; }
+tmux_de new-window -t essai
+sleep 3
+if tmux_de capture-pane -p -t essai:2 | grep -q "N E T W O R K"; then
+    tmux_de kill-server
+    echec "MOTD répété dans la seconde fenêtre tmux"
+fi
+tmux_de kill-server
+ok "MOTD dans la première fenêtre tmux, pas dans les suivantes"

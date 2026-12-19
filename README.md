@@ -17,7 +17,7 @@ CachyOS, installé en une commande, en ligne ou sans réseau. · [English below]
 | git | **delta** : diffs lisibles avec coloration syntaxique |
 | Édition | **Neovim** et mini.nvim (Debian 13, Ubuntu 24.04, Arch, CachyOS) : explorateur, recherche floue, git dans la marge, complétion, aide des raccourcis ; **vim** et son `.vimrc` partout |
 | Sessions | **tmux** (souris, couleurs 24 bits), une session par utilisateur ouverte d'office |
-| Accueil | MOTD AVALON NETWORK : bannière et état du système à chaque connexion |
+| Accueil | MOTD AVALON NETWORK : bannière et état du système, à la connexion et dans chaque nouvelle session de terminal |
 
 ### Neovim
 
@@ -52,6 +52,9 @@ sudo ./terminal.sh                  # pour le compte qui lance sudo
 sudo ./terminal.sh -u alice         # pour un autre compte
 ```
 
+Le shell de connexion change à la session suivante : déconnecte-toi puis
+reconnecte-toi (ou essaie tout de suite avec `exec zsh -l`).
+
 | Option | Effet |
 |---|---|
 | `-u`, `--utilisateur NOM` | compte à configurer (défaut : celui qui lance `sudo`) |
@@ -68,6 +71,7 @@ sudo ./terminal.sh -u alice         # pour un autre compte
 |---|---|
 | `TERMINAL_SANS_TMUX=1` | pas de session tmux automatique |
 | `TERMINAL_SANS_ALIAS=1` | `ls` et `cat` d'origine |
+| `TERMINAL_SANS_MOTD=1` | pas de MOTD dans les terminaux |
 | `AVALON_MOTD_SANS_COULEUR=1` | MOTD en noir et blanc |
 
 ## Sans réseau
@@ -81,8 +85,8 @@ dater de la même période.
 
 ```sh
 sha256sum -c SHA256SUMS --ignore-missing      # ou : gh attestation verify <fichier> --repo AVALON-NETWORK/terminal
-tar -xzf terminal-2.2.0-debian-12.tar.gz
-sudo ./terminal-2.2.0-debian-12/terminal.sh --hors-ligne
+tar -xzf terminal-2.2.1-debian-12.tar.gz
+sudo ./terminal-2.2.1-debian-12/terminal.sh --hors-ligne
 ```
 
 Pour une autre version de distribution, prépare le paquet sur une machine

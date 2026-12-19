@@ -1,5 +1,13 @@
 # Changements
 
+## [2.2.1] - 2026-12-19
+
+### Corrigé
+- Le MOTD s'affiche aussi dans les terminaux du bureau : dans la première
+  fenêtre de chaque session tmux (tmux le cachait), ou à chaque terminal sans
+  tmux. `TERMINAL_SANS_MOTD=1` le coupe.
+- Le message de fin dit qu'il faut rouvrir une session pour changer de shell.
+
 ## [2.2.0] - 2026-12-19
 
 ### Ajouté
@@ -58,6 +66,7 @@
 
 Première version.
 
+[2.2.1]: https://github.com/AVALON-NETWORK/terminal/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/AVALON-NETWORK/terminal/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/AVALON-NETWORK/terminal/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/AVALON-NETWORK/terminal/compare/63bf2ff...v2.0.0

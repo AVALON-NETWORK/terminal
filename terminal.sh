@@ -28,7 +28,7 @@
 # -----------------------------------------------------------------------------
 set -euo pipefail
 
-readonly TERMINAL_VERSION="2.2.0"
+readonly TERMINAL_VERSION="2.2.1"
 
 # Dépendances git, épinglées à des commits vérifiés.
 readonly OMZ_DEPOT="https://github.com/ohmyzsh/ohmyzsh.git"
@@ -652,7 +652,12 @@ main() {
     if [[ $changer_shell -eq 1 ]]; then
         changer_shell_de_connexion "$maison"
     fi
-    journal "terminé pour $utilisateur : ouvre une nouvelle session"
+    journal "terminé pour $utilisateur"
+    if [[ $changer_shell -eq 1 ]]; then
+        journal "le shell de connexion change à la prochaine session : déconnecte-toi puis"
+        journal "reconnecte-toi (une nouvelle fenêtre de terminal ne suffit pas)."
+        journal "Pour essayer tout de suite dans ce terminal : exec zsh -l"
+    fi
 }
 
 main "$@"

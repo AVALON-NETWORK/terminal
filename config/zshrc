@@ -89,17 +89,40 @@ elif (( $+commands[vim] )); then
     export EDITOR=vim VISUAL=vim
 fi
 
-# Réafficher le message d'accueil du système.
+unset _terminal_bat _terminal_fd
+
+# --- MOTD et tmux ------------------------------------------------------------
+# tmux : session automatique, une par utilisateur, en interactif et hors de
+# tmux. TERMINAL_SANS_TMUX=1 la désactive.
+_terminal_tmux=0
+if [[ -o interactive && -z "${TMUX:-}" && -z "${TERMINAL_SANS_TMUX:-}" ]] && (( $+commands[tmux] )); then
+    _terminal_tmux=1
+fi
+
+# MOTD : une fois par session tmux (dans son premier shell, sinon tmux le
+# cacherait), ou, sans tmux, à chaque terminal qui n'est pas une connexion
+# (celles-ci l'ont déjà par pam_motd ou profile.d). `motd` le réaffiche,
+# TERMINAL_SANS_MOTD=1 le coupe.
 for _m in /etc/update-motd.d/05-avalon /usr/local/bin/avalon-motd; do
-    [[ -x "$_m" ]] && alias motd="$_m" && break
+    if [[ -x "$_m" ]]; then
+        alias motd="$_m"
+        if [[ -o interactive && -z "${TERMINAL_SANS_MOTD:-}" ]]; then
+            if [[ -n "${TMUX:-}" ]]; then
+                if ! tmux show-environment AVALON_MOTD_VU >/dev/null 2>&1; then
+                    tmux set-environment AVALON_MOTD_VU 1
+                    "$_m"
+                fi
+            elif (( ! _terminal_tmux )) && [[ ! -o login ]]; then
+                "$_m"
+            fi
+        fi
+        break
+    fi
 done
 unset _m
 
-unset _terminal_bat _terminal_fd
-
-# --- tmux --------------------------------------------------------------------
-# Session automatique, une par utilisateur, seulement en interactif et hors de
-# tmux. TERMINAL_SANS_TMUX=1 la désactive.
-if [[ -o interactive && -z "${TMUX:-}" && -z "${TERMINAL_SANS_TMUX:-}" ]] && (( $+commands[tmux] )); then
+if (( _terminal_tmux )); then
+    unset _terminal_tmux
     tmux new-session -A -s "${USER:-session}"
 fi
+unset _terminal_tmux
