@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # -----------------------------------------------------------------------------
-# terminal.sh : installe un terminal complet sur Debian et Ubuntu pour le
+# terminal.sh : installe un terminal complet sur Debian, Ubuntu, Arch et
+# CachyOS pour le
 # compte choisi : zsh, Oh My Zsh, tmux, vim, des outils modernes (eza, bat,
 # fd, ripgrep, fzf, zoxide, btop, ncdu, duf, delta, jq, tree), Neovim avec
 # mini.nvim (si la distribution a Neovim 0.9 ou plus) et un MOTD.
@@ -8,7 +9,8 @@
 #
 # Usage : sudo ./terminal.sh [options]
 #   -u, --utilisateur NOM        compte à configurer (défaut : celui qui a lancé sudo)
-#       --maj                    met aussi le système à jour (apt-get upgrade)
+#       --maj                    met aussi le système à jour (apt-get upgrade,
+#                                pacman -Syu)
 #       --sans-outils            zsh, Oh My Zsh et tmux seulement
 #       --sans-motd              ne pose pas le message d'accueil du système
 #       --garder-shell           ne change pas le shell de connexion
@@ -26,7 +28,7 @@
 # -----------------------------------------------------------------------------
 set -euo pipefail
 
-readonly TERMINAL_VERSION="2.1.0"
+readonly TERMINAL_VERSION="2.2.0"
 
 # Dépendances git, épinglées à des commits vérifiés.
 readonly OMZ_DEPOT="https://github.com/ohmyzsh/ohmyzsh.git"
@@ -41,14 +43,23 @@ readonly MINI_DEPOT="https://github.com/nvim-mini/mini.nvim.git"
 readonly MINI_COMMIT="a995fe9cd4193fb492b5df69175a351a74b3d36b"
 readonly NEOVIM_MINIMUM="0.9"
 
-# Paquets Debian et Ubuntu. Dans chaque groupe d'outils, le premier paquet
+# Paquets par famille. Dans chaque groupe d'outils, le premier paquet
 # disponible est retenu (eza n'existe pas partout, exa le remplace).
-readonly PAQUETS_BASE=(zsh tmux git ca-certificates)
-readonly OUTILS=(
+readonly PAQUETS_BASE_DEBIAN=(zsh tmux git ca-certificates)
+readonly PAQUETS_BASE_ARCH=(zsh tmux git ca-certificates diffutils)
+readonly OUTILS_DEBIAN=(
     "eza exa" "bat" "fd-find" "ripgrep" "fzf" "zoxide" "btop htop"
     "ncdu" "duf" "git-delta" "jq" "tree" "vim"
 )
-readonly MOTD_CIBLE="/etc/update-motd.d/05-avalon"
+readonly OUTILS_ARCH=(
+    "eza" "bat" "fd" "ripgrep" "fzf" "zoxide" "btop"
+    "ncdu" "duf" "git-delta" "jq" "tree" "vim"
+)
+# MOTD : sous Debian et Ubuntu, pam_motd exécute update-motd.d ; sous Arch, il
+# n'affiche que des fichiers statiques, donc profile.d le lance à la connexion.
+readonly MOTD_DEBIAN="/etc/update-motd.d/05-avalon"
+readonly MOTD_ARCH="/usr/local/bin/avalon-motd"
+readonly MOTD_PROFIL_ARCH="/etc/profile.d/avalon-motd.sh"
 
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly RACINE
@@ -63,8 +74,11 @@ changer_shell=1
 action=installer
 hors_ligne=""
 preparation=""
-# Options apt du dépôt local d'un paquet hors ligne (vide en ligne).
+# debian ou arch, fixé par verifier_systeme.
+famille=""
+# Options apt ou pacman du dépôt local d'un paquet hors ligne (vides en ligne).
 APT_OPTS=()
+PACMAN_OPTS=()
 
 journal() { printf '%s [terminal] %s\n' "$(date '+%H:%M:%S')" "$*" >&2; }
 erreur() { journal "erreur : $*"; exit 1; }
@@ -116,20 +130,36 @@ systeme() {
     env -i bash -c '. /etc/os-release && printf "%s %s %s" "${ID:-}" "${VERSION_ID:-}" "${ID_LIKE:-}"'
 }
 
+# systeme_cible : ce que vise un paquet hors ligne. Arch et CachyOS évoluent en
+# continu : leur identifiant suffit (VERSION_ID n'y existe pas, sauf dans
+# certaines images de conteneur).
+systeme_cible() {
+    if [[ "$famille" == arch ]]; then
+        systeme | cut -d' ' -f1
+    else
+        systeme | cut -d' ' -f1,2
+    fi
+}
+
 verifier_systeme() {
     [[ $EUID -eq 0 ]] || erreur "à lancer avec sudo ou en root"
     [[ -r /etc/os-release ]] || erreur "/etc/os-release introuvable"
     case " $(systeme) " in
-        *" debian "* | *" ubuntu "*) ;;
-        *) erreur "distribution non prise en charge ($(systeme)) : Debian ou Ubuntu seulement" ;;
+        *" debian "* | *" ubuntu "*) famille=debian ;;
+        *" arch "* | *" cachyos "*) famille=arch ;;
+        *) erreur "distribution non prise en charge ($(systeme)) : Debian, Ubuntu, Arch ou CachyOS" ;;
     esac
     if [[ "$action" != preparer ]]; then
         getent passwd "$utilisateur" >/dev/null || erreur "compte inconnu : $utilisateur"
     fi
 }
 
-# disponible PAQUET : vrai si apt connaît un candidat à installer.
+# disponible PAQUET : vrai si apt ou pacman connaît un candidat à installer.
 disponible() {
+    if [[ "$famille" == arch ]]; then
+        pacman "${PACMAN_OPTS[@]}" -Si "$1" >/dev/null 2>&1
+        return
+    fi
     local candidat
     candidat="$(apt-cache "${APT_OPTS[@]}" policy "$1" 2>/dev/null | sed -n 's/^  Candidate: //p')"
     [[ -n "$candidat" && "$candidat" != "(none)" ]]
@@ -137,10 +167,16 @@ disponible() {
 
 # paquets_voulus : la liste à installer, outils compris s'ils sont demandés.
 paquets_voulus() {
-    printf '%s\n' "${PAQUETS_BASE[@]}"
+    local base outils
+    if [[ "$famille" == arch ]]; then
+        base=("${PAQUETS_BASE_ARCH[@]}") outils=("${OUTILS_ARCH[@]}")
+    else
+        base=("${PAQUETS_BASE_DEBIAN[@]}") outils=("${OUTILS_DEBIAN[@]}")
+    fi
+    printf '%s\n' "${base[@]}"
     [[ $avec_outils -eq 1 ]] || return 0
     local groupe p
-    for groupe in "${OUTILS[@]}"; do
+    for groupe in "${outils[@]}"; do
         for p in $groupe; do
             if disponible "$p"; then
                 printf '%s\n' "$p"
@@ -163,14 +199,20 @@ neovim_suffisant() {
     [[ -n "$v" ]] && [[ "$(printf '%s\n%s\n' "$NEOVIM_MINIMUM" "$v" | sort -V | head -n 1)" == "$NEOVIM_MINIMUM" ]]
 }
 
+# verifier_cible : le paquet hors ligne a été préparé pour ce système.
+verifier_cible() {
+    local attendu
+    attendu="$(cat "$hors_ligne/SYSTEME")"
+    [[ "$(systeme_cible)" == "$attendu" ]] \
+        || erreur "paquet préparé pour « $attendu », système « $(systeme_cible) »"
+}
+
 # ouvrir_depot_local : lit le dépôt apt du paquet hors ligne à part, sans
 # toucher aux sources ni aux listes du système.
 ouvrir_depot_local() {
-    local depot="$hors_ligne/debs" attendu etat
+    local depot="$hors_ligne/debs" etat
     [[ -f "$depot/Packages" ]] || erreur "paquet hors ligne incomplet : $depot/Packages introuvable"
-    attendu="$(cat "$hors_ligne/SYSTEME")"
-    [[ "$(systeme | cut -d' ' -f1,2)" == "$attendu" ]] \
-        || erreur "paquet préparé pour « $attendu », système « $(systeme | cut -d' ' -f1,2) »"
+    verifier_cible
     etat="$(mktemp -d)"
     mkdir -p "$etat/lists/partial"
     printf 'deb [trusted=yes] file:%s ./\n' "$depot" >"$etat/sources.list"
@@ -183,7 +225,47 @@ ouvrir_depot_local() {
     )
 }
 
+# ouvrir_depot_local_arch : configuration pacman réduite au dépôt du paquet
+# (mêmes options et architectures que le système).
+ouvrir_depot_local_arch() {
+    local depot="$hors_ligne/paquets" conf
+    [[ -f "$depot/terminal.db" ]] || erreur "paquet hors ligne incomplet : $depot/terminal.db introuvable"
+    verifier_cible
+    conf="$(mktemp)"
+    sed -n '/^\[options\]/,/^\[/{/^\[/!p}' /etc/pacman.conf | { printf '[options]\n'; cat; } >"$conf"
+    printf '\n[terminal]\nSigLevel = Optional TrustAll\nServer = file://%s\n' "$depot" >>"$conf"
+    PACMAN_OPTS=(--config "$conf")
+}
+
+# Sous Arch, jamais de mise à jour partielle (pacman -Sy puis -S) : on installe
+# avec la base de paquets présente, ou on met tout le système à jour.
+installer_paquets_arch() {
+    local paquets
+    if [[ -n "$hors_ligne" ]]; then
+        journal "dépôt local : $hors_ligne/paquets"
+        ouvrir_depot_local_arch
+        pacman "${PACMAN_OPTS[@]}" -Sy --noconfirm >/dev/null
+        mapfile -t paquets < <(paquets_voulus)
+        journal "installation : ${paquets[*]}"
+        pacman "${PACMAN_OPTS[@]}" -S --needed --noconfirm "${paquets[@]}" >/dev/null
+        rm -f /var/lib/pacman/sync/terminal.db /var/lib/pacman/sync/terminal.db.sig
+        return
+    fi
+    if [[ $mise_a_jour -eq 1 ]] || ! compgen -G '/var/lib/pacman/sync/*.db' >/dev/null; then
+        journal "mise à jour complète du système (pacman -Syu)"
+        pacman -Syu --noconfirm >/dev/null
+    fi
+    mapfile -t paquets < <(paquets_voulus)
+    journal "installation : ${paquets[*]}"
+    pacman -S --needed --noconfirm "${paquets[@]}" >/dev/null \
+        || erreur "pacman a échoué ; si la base de paquets est ancienne, relancer avec --maj"
+}
+
 installer_paquets() {
+    if [[ "$famille" == arch ]]; then
+        installer_paquets_arch
+        return
+    fi
     export DEBIAN_FRONTEND=noninteractive
     if [[ -n "$hors_ligne" ]]; then
         journal "dépôt local : $hors_ligne/debs"
@@ -280,6 +362,12 @@ readonly FZF_DEPOT="https://github.com/junegunn/fzf.git"
 # version_paquet PAQUET : version amont, installée ou candidate (préparation).
 version_paquet() {
     local v
+    if [[ "$famille" == arch ]]; then
+        v="$(pacman -Q "$1" 2>/dev/null | cut -d' ' -f2)"
+        [[ -n "$v" ]] || v="$(pacman "${PACMAN_OPTS[@]}" -Si "$1" 2>/dev/null | sed -n 's/^Version *: //p' | head -n 1)"
+        sed -e 's/^[0-9]*://' -e 's/-[^-]*$//' <<<"$v"
+        return
+    fi
     v="$(dpkg-query -W -f='${Version}' "$1" 2>/dev/null || true)"
     if [[ -z "$v" ]]; then
         v="$(apt-cache "${APT_OPTS[@]}" policy "$1" 2>/dev/null | sed -n 's/^  Candidate: //p')"
@@ -341,11 +429,15 @@ installer_neovim() {
     poser "$RACINE/config/nvim/init.lua" "$maison/.config/nvim/init.lua"
 }
 
-# Le MOTD est commun au système : posé dans update-motd.d (pam_motd l'affiche
-# à chaque connexion), le motd statique Debian n'est pas touché.
+# Le MOTD est commun au système ; le motd statique n'est pas touché.
 installer_motd() {
-    mkdir -p "$(dirname "$MOTD_CIBLE")"
-    poser "$RACINE/config/motd-avalon" "$MOTD_CIBLE" 0755 root
+    if [[ "$famille" == arch ]]; then
+        poser "$RACINE/config/motd-avalon" "$MOTD_ARCH" 0755 root
+        poser "$RACINE/config/profil-motd.sh" "$MOTD_PROFIL_ARCH" 0644 root
+    else
+        mkdir -p "$(dirname "$MOTD_DEBIAN")"
+        poser "$RACINE/config/motd-avalon" "$MOTD_DEBIAN" 0755 root
+    fi
 }
 
 # Dossier d'état : le shell d'origine, pour pouvoir le rendre.
@@ -428,9 +520,11 @@ desinstaller() {
         rmdir "$maison/.config/nvim" 2>/dev/null || true
     fi
     rm -rf -- "$maison/.local/share/nvim/site/pack/terminal"
-    if [[ -e "$MOTD_CIBLE" ]]; then
-        restaurer "$MOTD_CIBLE" "$RACINE/config/motd-avalon"
-    fi
+    local motd
+    for motd in "$MOTD_DEBIAN" "$MOTD_ARCH"; do
+        [[ ! -e "$motd" ]] || restaurer "$motd" "$RACINE/config/motd-avalon"
+    done
+    [[ ! -e "$MOTD_PROFIL_ARCH" ]] || restaurer "$MOTD_PROFIL_ARCH" "$RACINE/config/profil-motd.sh"
     if ajouts_personnels "$maison/.oh-my-zsh"; then
         mv -- "$maison/.oh-my-zsh" "$maison/.oh-my-zsh.apres-terminal.$DATE_SAUVEGARDE"
         journal ".oh-my-zsh contient des ajouts personnels : gardé en .oh-my-zsh.apres-terminal.$DATE_SAUVEGARDE"
@@ -447,28 +541,52 @@ desinstaller() {
 # preparer_hors_ligne DOSSIER : paquet complet pour une machine sans réseau de
 # la même distribution : script, configurations, dépôt apt local (paquets et
 # toutes leurs dépendances) et sources git épinglées.
+# preparer_paquets_arch DOSSIER : toutes les dépendances (base locale vide,
+# donc rien n'est supposé installé) et l'index du dépôt pacman local.
+preparer_paquets_arch() {
+    local sortie="$1" base paquets
+    pacman -Syu --noconfirm --needed git ca-certificates >/dev/null
+    mapfile -t paquets < <(paquets_voulus)
+    base="$(mktemp -d)"
+    # pacman 7 télécharge sous le compte alpm : il doit pouvoir traverser la base.
+    chmod 0755 "$base"
+    mkdir -p "$base/local" "$sortie/paquets"
+    pacman -Sy --dbpath "$base" --noconfirm >/dev/null
+    journal "téléchargement de ${paquets[*]} et de toutes leurs dépendances"
+    pacman -Sw --dbpath "$base" --cachedir "$sortie/paquets" --noconfirm "${paquets[@]}" >/dev/null
+    rm -rf "$base" "$sortie/paquets"/download-* 2>/dev/null || true
+    find "$sortie/paquets" -maxdepth 1 -name '*.pkg.tar.*' ! -name '*.sig' -print0 \
+        | xargs -0 repo-add -q "$sortie/paquets/terminal.db.tar.gz" >/dev/null
+    printf '%s\n' "${paquets[@]}" >"$sortie/paquets/LISTE"
+}
+
 preparer_hors_ligne() {
     local sortie="$1"
     [[ ! -e "$sortie" ]] || erreur "$sortie existe déjà"
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get update -qq
-    apt-get install -y -qq --no-install-recommends git ca-certificates apt-utils >/dev/null
-
-    mkdir -p "$sortie/debs" "$sortie/sources"
+    mkdir -p "$sortie/sources"
     cp -r "$RACINE/terminal.sh" "$RACINE/config" "$RACINE/LICENSE" "$RACINE/README.md" "$sortie/"
-    systeme | cut -d' ' -f1,2 >"$sortie/SYSTEME"
+    systeme_cible >"$sortie/SYSTEME"
 
     local paquets tous
-    mapfile -t paquets < <(paquets_voulus)
-    # Toutes les dépendances, installées ici ou non : la cible peut être plus
-    # dépouillée que cette machine. Les noms virtuels (<…>) sont écartés.
-    mapfile -t tous < <(apt-cache depends --recurse --no-recommends --no-suggests \
-        --no-conflicts --no-breaks --no-replaces --no-enhances "${paquets[@]}" \
-        | grep -v -e '^ ' -e '^<' | sed 's/:any$//' | sort -u)
-    journal "téléchargement de ${#tous[@]} paquets (${paquets[*]} et leurs dépendances)"
-    chown _apt "$sortie/debs" 2>/dev/null || true
-    (cd "$sortie/debs" && apt-get download -qq "${tous[@]}")
-    (cd "$sortie/debs" && apt-ftparchive packages . >Packages 2>/dev/null)
+    if [[ "$famille" == arch ]]; then
+        preparer_paquets_arch "$sortie"
+        mapfile -t paquets <"$sortie/paquets/LISTE"
+    else
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update -qq
+        apt-get install -y -qq --no-install-recommends git ca-certificates apt-utils >/dev/null
+        mkdir -p "$sortie/debs"
+        mapfile -t paquets < <(paquets_voulus)
+        # Toutes les dépendances, installées ici ou non : la cible peut être plus
+        # dépouillée que cette machine. Les noms virtuels (<…>) sont écartés.
+        mapfile -t tous < <(apt-cache depends --recurse --no-recommends --no-suggests \
+            --no-conflicts --no-breaks --no-replaces --no-enhances "${paquets[@]}" \
+            | grep -v -e '^ ' -e '^<' | sed 's/:any$//' | sort -u)
+        journal "téléchargement de ${#tous[@]} paquets (${paquets[*]} et leurs dépendances)"
+        chown _apt "$sortie/debs" 2>/dev/null || true
+        (cd "$sortie/debs" && apt-get download -qq "${tous[@]}")
+        (cd "$sortie/debs" && apt-ftparchive packages . >Packages 2>/dev/null)
+    fi
 
     local ligne nom depot commit
     telecharger root "$OMZ_DEPOT" "$OMZ_COMMIT" "$sortie/sources/ohmyzsh"
@@ -476,7 +594,7 @@ preparer_hors_ligne() {
         read -r nom depot commit <<<"$ligne"
         telecharger root "$depot" "$commit" "$sortie/sources/$nom"
     done
-    if [[ $avec_outils -eq 1 ]]; then
+    if [[ $avec_outils -eq 1 && "$famille" == debian ]]; then
         telecharger_fzf_shell "$(version_paquet fzf)" "$sortie/sources/fzf-shell" \
             || erreur "raccourcis zsh de fzf $(version_paquet fzf) introuvables"
     fi

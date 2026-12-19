@@ -17,6 +17,8 @@ jobs:
           - { image: "debian:13", nom: debian-13 }
           - { image: "ubuntu:22.04", nom: ubuntu-22.04 }
           - { image: "ubuntu:24.04", nom: ubuntu-24.04 }
+          - { image: "archlinux:latest", nom: arch }
+          - { image: "cachyos/cachyos:latest", nom: cachyos }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,7 +40,7 @@ jobs:
           ETIQUETTE: ${{ github.ref_name }}
         run: |
           docker run --rm --network none -v "$PWD:/w:ro" "$IMAGE" bash -euc "
-            useradd -m demo
+            useradd -m -s /bin/bash demo
             tar -C /tmp -xzf /w/terminal-${ETIQUETTE#v}-$NOM.tar.gz
             /tmp/terminal-${ETIQUETTE#v}-$NOM/terminal.sh --hors-ligne -u demo
             /w/scripts/verifier-installation.sh demo

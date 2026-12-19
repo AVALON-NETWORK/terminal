@@ -22,7 +22,7 @@ done
 ok "fichiers et extensions"
 
 un_de() { local c; for c in "$@"; do command -v "$c" >/dev/null && { echo "$c"; return; }; done; return 1; }
-for groupe in "eza exa" batcat fdfind rg fzf zoxide "btop htop" ncdu duf jq tree vim; do
+for groupe in "eza exa" "bat batcat" "fd fdfind" rg fzf zoxide "btop htop" ncdu duf jq tree vim; do
     # shellcheck disable=SC2086
     trouve="$(un_de $groupe)" || echec "outil absent : $groupe"
     ok "outil $trouve"
@@ -71,8 +71,16 @@ lu="$(ZSH_ENV=TERMINAL_SANS_ALIAS=1 zsh_de 'print -r -- ${aliases[ls]%% *} ${+al
 [[ "$lu" == "ls 0" ]] || echec "TERMINAL_SANS_ALIAS=1 : « $lu »"
 ok "TERMINAL_SANS_ALIAS=1 garde ls et cat d'origine"
 
-/etc/update-motd.d/05-avalon >/dev/null || echec "MOTD"
-ok "MOTD"
+if [[ -x /etc/update-motd.d/05-avalon ]]; then
+    /etc/update-motd.d/05-avalon >/dev/null || echec "MOTD"
+    ok "MOTD (update-motd.d)"
+else
+    [[ -x /usr/local/bin/avalon-motd && -r /etc/profile.d/avalon-motd.sh ]] || echec "MOTD absent"
+    /usr/local/bin/avalon-motd >/dev/null || echec "MOTD"
+    lu="$(runuser -u "$compte" -- env HOME="$maison" TERMINAL_SANS_TMUX=1 zsh -l -i -c true 2>&1)"
+    grep -q "N E T W O R K" <<<"$lu" || echec "le MOTD ne s'affiche pas à la connexion"
+    ok "MOTD (profile.d, affiché à la connexion)"
+fi
 runuser -u "$compte" -- vim -N -es -c 'qa!' </dev/null || echec "vim refuse le .vimrc"
 ok "vim lit le .vimrc"
 tmux -L verif -f "$maison/.tmux.conf" new-session -d \; kill-server || echec "tmux refuse sa configuration"

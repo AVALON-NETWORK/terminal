@@ -48,7 +48,7 @@ vim.api.nvim_create_autocmd('FileType', {
 -- Bref surlignage de ce qui vient d'être copié.
 vim.api.nvim_create_autocmd('TextYankPost', {
   group = groupe,
-  callback = function() vim.highlight.on_yank({ timeout = 200 }) end,
+  callback = function() (vim.hl or vim.highlight).on_yank({ timeout = 200 }) end,
 })
 -- Reprendre là où le fichier a été quitté.
 vim.api.nvim_create_autocmd('BufReadPost', {

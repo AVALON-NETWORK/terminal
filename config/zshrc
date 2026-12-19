@@ -90,7 +90,10 @@ elif (( $+commands[vim] )); then
 fi
 
 # Réafficher le message d'accueil du système.
-[[ -x /etc/update-motd.d/05-avalon ]] && alias motd=/etc/update-motd.d/05-avalon
+for _m in /etc/update-motd.d/05-avalon /usr/local/bin/avalon-motd; do
+    [[ -x "$_m" ]] && alias motd="$_m" && break
+done
+unset _m
 
 unset _terminal_bat _terminal_fd
 

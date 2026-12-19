@@ -1,5 +1,16 @@
 # Changements
 
+## [2.2.0] - 2026-12-19
+
+### Ajouté
+- Arch Linux et CachyOS : mêmes outils, Neovim et MOTD (affiché à la
+  connexion par `/etc/profile.d`), installation hors ligne comprise. Sans base
+  de paquets ou avec `--maj`, le système est mis à jour en entier
+  (`pacman -Syu`), jamais en partie.
+
+### Corrigé
+- Le MOTD n'exige plus la commande `hostname`.
+
 ## [2.1.0] - 2026-12-19
 
 ### Ajouté
@@ -47,5 +58,6 @@
 
 Première version.
 
+[2.2.0]: https://github.com/AVALON-NETWORK/terminal/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/AVALON-NETWORK/terminal/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/AVALON-NETWORK/terminal/compare/63bf2ff...v2.0.0

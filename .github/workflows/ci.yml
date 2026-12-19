@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["debian:12", "debian:13", "ubuntu:22.04", "ubuntu:24.04"]
+        image: ["debian:12", "debian:13", "ubuntu:22.04", "ubuntu:24.04", "archlinux:latest", "cachyos/cachyos:latest"]
     container: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,7 +55,10 @@ jobs:
           echo "démarrage moyen de zsh (${{ matrix.image }}) : ${ms} ms" | tee -a "$GITHUB_STEP_SUMMARY"
           test "$ms" -lt 1500
       - name: MOTD
-        run: /etc/update-motd.d/05-avalon | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          for m in /etc/update-motd.d/05-avalon /usr/local/bin/avalon-motd; do
+            if [ -x "$m" ]; then "$m" | tee -a "$GITHUB_STEP_SUMMARY"; fi
+          done
       - name: Seconde installation (idempotente)
         run: |
           ./terminal.sh --utilisateur demo 2>&1 | tee seconde.txt
@@ -73,6 +76,8 @@ jobs:
           test ! -e /home/demo/.vimrc
           test ! -e /home/demo/.oh-my-zsh
           test ! -e /etc/update-motd.d/05-avalon
+          test ! -e /usr/local/bin/avalon-motd
+          test ! -e /etc/profile.d/avalon-motd.sh
           test ! -e /home/demo/.local/state/terminal
 
   hors-ligne:
@@ -80,7 +85,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["debian:12", "debian:13", "ubuntu:22.04", "ubuntu:24.04"]
+        image: ["debian:12", "debian:13", "ubuntu:22.04", "ubuntu:24.04", "archlinux:latest", "cachyos/cachyos:latest"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,8 +99,12 @@ jobs:
         run: |
           docker run --rm --network none -v "$RUNNER_TEMP/paquet:/paquet:ro" -v "$PWD/scripts:/scripts:ro" \
             ${{ matrix.image }} bash -euc '
+              # Comme sur une vraie machine Arch ou CachyOS : pas de VERSION_ID.
+              if grep -qE "^ID=(arch|cachyos)" /etc/os-release; then
+                sed -i "/^VERSION_ID=/d" "$(readlink -f /etc/os-release)"
+              fi
               useradd -m -s /bin/bash demo
-              if getent hosts deb.debian.org >/dev/null 2>&1; then echo "le réseau devrait être coupé"; exit 1; fi
+              if getent hosts github.com >/dev/null 2>&1; then echo "le réseau devrait être coupé"; exit 1; fi
               /paquet/terminal.sh --hors-ligne /paquet --utilisateur demo
               /scripts/verifier-installation.sh demo
             '
