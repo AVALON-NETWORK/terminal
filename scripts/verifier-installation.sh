@@ -56,7 +56,17 @@ lu="$(zsh_de 'print -r -- ${${aliases[cat]%% *}:t}' | tail -n 1)"
 ok "cat passe par $lu"
 verifier_zsh 1 'print -r -- ${+widgets[fzf-history-widget]}'
 verifier_zsh 1 'print -r -- $(( ${+functions[z]} || ${+aliases[z]} ))'
-verifier_zsh vim 'print -r -- $EDITOR'
+if command -v nvim >/dev/null; then
+    verifier_zsh nvim 'print -r -- $EDITOR'
+    lu="$(runuser -u "$compte" -- env HOME="$maison" nvim --headless \
+        "+lua for _, m in ipairs({'statusline','files','pick','extra','diff','git','completion','clue'}) do assert(package.loaded['mini.' .. m], m) end" \
+        +qa 2>&1)" || echec "Neovim : $lu"
+    [[ -z "$lu" ]] || echec "Neovim affiche au démarrage : $lu"
+    ok "Neovim $(nvim --version | head -n 1 | cut -d' ' -f2) charge mini.nvim sans message"
+else
+    verifier_zsh vim 'print -r -- $EDITOR'
+    echo "info Neovim absent ou trop ancien sur cette distribution : vim seul"
+fi
 lu="$(ZSH_ENV=TERMINAL_SANS_ALIAS=1 zsh_de 'print -r -- ${aliases[ls]%% *} ${+aliases[cat]}' | tail -n 1)"
 [[ "$lu" == "ls 0" ]] || echec "TERMINAL_SANS_ALIAS=1 : « $lu »"
 ok "TERMINAL_SANS_ALIAS=1 garde ls et cat d'origine"

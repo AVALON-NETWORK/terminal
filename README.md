@@ -15,9 +15,24 @@ commande, en ligne ou sans réseau. · [English below](#english)
 | Navigation | **zoxide** : `z projet` saute dans un dossier déjà visité, `zi` le choisit |
 | Système | **btop** (processus), **ncdu** (place disque), **duf** (partitions), **jq**, **tree** |
 | git | **delta** : diffs lisibles avec coloration syntaxique |
-| Édition | **vim** avec un `.vimrc` sans extension (numéros relatifs, annulation persistante) |
+| Édition | **Neovim** et mini.nvim (Debian 13, Ubuntu 24.04) : explorateur, recherche floue, git dans la marge, complétion, aide des raccourcis ; **vim** et son `.vimrc` partout |
 | Sessions | **tmux** (souris, couleurs 24 bits), une session par utilisateur ouverte d'office |
 | Accueil | MOTD AVALON NETWORK : bannière et état du système à chaque connexion |
+
+### Neovim
+
+Espace est la touche principale ; appuie dessus et attends pour voir la liste.
+
+| Touches | Action |
+|---|---|
+| `Espace e` / `Espace E` | explorateur de fichiers (dossier du fichier / dossier courant) |
+| `Espace f` / `Espace /` | chercher un fichier / chercher dans les fichiers |
+| `Espace b`, `Espace o`, `Espace h` | tampons ouverts, fichiers récents, aide |
+| `Espace g d` / `g c` / `g h` | git : différences en surimpression, commits, modifications |
+| `Espace w`, `Espace q` | enregistrer, fermer |
+
+Les extensions sont posées à une version épinglée par le script, et le paquet
+hors ligne les contient : Neovim ne télécharge rien.
 
 Tous les paquets viennent des dépôts officiels de la distribution. Quand l'un
 manque (`eza` et `delta` sur les versions anciennes), le script prend son
@@ -58,8 +73,8 @@ et toutes leurs dépendances, Oh My Zsh et les extensions, avec leurs empreintes
 
 ```sh
 sha256sum -c SHA256SUMS --ignore-missing      # ou : gh attestation verify <fichier> --repo AVALON-NETWORK/terminal
-tar -xzf terminal-2.0.0-debian-12.tar.gz
-sudo ./terminal-2.0.0-debian-12/terminal.sh --hors-ligne
+tar -xzf terminal-2.1.0-debian-12.tar.gz
+sudo ./terminal-2.1.0-debian-12/terminal.sh --hors-ligne
 ```
 
 Pour une autre version de distribution, prépare le paquet sur une machine
@@ -98,7 +113,7 @@ A complete, ready-to-use terminal for Debian and Ubuntu, installed with one
 command, online or fully offline: zsh with Oh My Zsh and plugins, **eza** for
 `ls`, **bat** for `cat` and man pages, **fd**, **ripgrep**, **fzf** key bindings
 (Ctrl-R, Ctrl-T, Alt-C), **zoxide**, **btop**, **ncdu**, **duf**, **delta**,
-**jq**, **tree**, **vim** with a plugin-free `.vimrc`, **tmux**, and an AVALON
+**jq**, **tree**, **Neovim** with pinned mini.nvim (Debian 13, Ubuntu 24.04) and **vim**, **tmux**, and an AVALON
 NETWORK login banner with system status. All packages come from the official
 distribution archives.
 

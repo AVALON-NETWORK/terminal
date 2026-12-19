@@ -1,5 +1,13 @@
 # Changements
 
+## [2.1.0] - 2026-12-19
+
+### Ajouté
+- Neovim avec mini.nvim, là où la distribution a Neovim 0.9 ou plus (Debian 13,
+  Ubuntu 24.04) : explorateur de fichiers, recherche floue de fichiers et de
+  texte, état git dans la marge, complétion, aide des raccourcis après Espace.
+  Il devient l'éditeur par défaut (`v`), vim reste installé.
+
 ## [2.0.0] - 2026-12-19
 
 ### Ajouté
@@ -39,4 +47,5 @@
 
 Première version.
 
+[2.1.0]: https://github.com/AVALON-NETWORK/terminal/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/AVALON-NETWORK/terminal/compare/63bf2ff...v2.0.0

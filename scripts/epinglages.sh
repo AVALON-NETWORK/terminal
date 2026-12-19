@@ -40,3 +40,13 @@ while read -r nom depot commit; do
     read -r etiquette nouveau < <(derniere_etiquette "$depot")
     remplacer "$commit" "$nouveau" "$nom ($etiquette)"
 done < <(sed -n 's/^    "\(zsh-[a-z-]*\) \(https[^ ]*\) \([0-9a-f]\{40\}\)"$/\1 \2 \3/p' terminal.sh)
+
+# mini.nvim reste sur la dernière version qui accepte Neovim 0.9 (Ubuntu 24.04) :
+# on signale les suivantes sans les appliquer.
+mini="$(sed -n 's/^readonly MINI_COMMIT="\(.*\)"$/\1/p' terminal.sh)"
+read -r etiquette nouveau < <(derniere_etiquette https://github.com/nvim-mini/mini.nvim.git)
+if [[ "$mini" == "$nouveau" ]]; then
+    printf '%-26s à jour\n' "mini.nvim ($etiquette)"
+else
+    printf '%-26s %s disponible, non appliquée : vérifier la version de Neovim exigée\n' "mini.nvim" "$etiquette"
+fi

@@ -2,7 +2,8 @@
 # -----------------------------------------------------------------------------
 # terminal.sh : installe un terminal complet sur Debian et Ubuntu pour le
 # compte choisi : zsh, Oh My Zsh, tmux, vim, des outils modernes (eza, bat,
-# fd, ripgrep, fzf, zoxide, btop, ncdu, duf, delta, jq, tree) et un MOTD.
+# fd, ripgrep, fzf, zoxide, btop, ncdu, duf, delta, jq, tree), Neovim avec
+# mini.nvim (si la distribution a Neovim 0.9 ou plus) et un MOTD.
 # En ligne, ou hors ligne depuis un paquet préparé.
 #
 # Usage : sudo ./terminal.sh [options]
@@ -25,7 +26,7 @@
 # -----------------------------------------------------------------------------
 set -euo pipefail
 
-readonly TERMINAL_VERSION="2.0.0"
+readonly TERMINAL_VERSION="2.1.0"
 
 # Dépendances git, épinglées à des commits vérifiés.
 readonly OMZ_DEPOT="https://github.com/ohmyzsh/ohmyzsh.git"
@@ -35,6 +36,10 @@ readonly PLUGINS=(
     "zsh-syntax-highlighting https://github.com/zsh-users/zsh-syntax-highlighting.git db085e4661f6aafd24e5acb5b2e17e4dd5dddf3e"
     "zsh-completions https://github.com/zsh-users/zsh-completions.git 28c5bdcaf81bb89e56d0df8267d822c3b8aed9e0"
 )
+# mini.nvim v0.17.0 : la dernière version qui accepte Neovim 0.9 (Ubuntu 24.04).
+readonly MINI_DEPOT="https://github.com/nvim-mini/mini.nvim.git"
+readonly MINI_COMMIT="a995fe9cd4193fb492b5df69175a351a74b3d36b"
+readonly NEOVIM_MINIMUM="0.9"
 
 # Paquets Debian et Ubuntu. Dans chaque groupe d'outils, le premier paquet
 # disponible est retenu (eza n'existe pas partout, exa le remplace).
@@ -144,6 +149,18 @@ paquets_voulus() {
         done
         journal "aucun paquet disponible pour : $groupe (ignoré)"
     done
+    if neovim_suffisant; then
+        printf '%s\n' neovim
+    else
+        journal "Neovim absent ou antérieur à $NEOVIM_MINIMUM ici : vim seul"
+    fi
+}
+
+# neovim_suffisant : vrai si la distribution propose Neovim >= NEOVIM_MINIMUM.
+neovim_suffisant() {
+    local v
+    v="$(version_paquet neovim)"
+    [[ -n "$v" ]] && [[ "$(printf '%s\n%s\n' "$NEOVIM_MINIMUM" "$v" | sort -V | head -n 1)" == "$NEOVIM_MINIMUM" ]]
 }
 
 # ouvrir_depot_local : lit le dépôt apt du paquet hors ligne à part, sans
@@ -260,13 +277,14 @@ poser() {
 # exacte de la version installée.
 readonly FZF_DEPOT="https://github.com/junegunn/fzf.git"
 
-# version_fzf : version amont du paquet, installé ou candidat (préparation).
-version_fzf() {
+# version_paquet PAQUET : version amont, installée ou candidate (préparation).
+version_paquet() {
     local v
-    v="$(dpkg-query -W -f='${Version}' fzf 2>/dev/null || true)"
+    v="$(dpkg-query -W -f='${Version}' "$1" 2>/dev/null || true)"
     if [[ -z "$v" ]]; then
-        v="$(apt-cache "${APT_OPTS[@]}" policy fzf | sed -n 's/^  Candidate: //p')"
+        v="$(apt-cache "${APT_OPTS[@]}" policy "$1" 2>/dev/null | sed -n 's/^  Candidate: //p')"
     fi
+    [[ "$v" != "(none)" ]] || v=""
     # 1:0.44.1-1ubuntu0.2 -> 0.44.1 (époque, révision Debian et suffixes retirés)
     sed -e 's/^[0-9]*://' -e 's/-[^-]*$//' -e 's/[+~].*//' <<<"$v"
 }
@@ -305,11 +323,22 @@ installer_fzf_shell() {
     else
         local tmp
         tmp="$(mktemp -d)"
-        telecharger_fzf_shell "$(version_fzf)" "$tmp" || { journal "raccourcis fzf introuvables (ignoré)"; rm -rf "$tmp"; return 0; }
+        telecharger_fzf_shell "$(version_paquet fzf)" "$tmp" || { journal "raccourcis fzf introuvables (ignoré)"; rm -rf "$tmp"; return 0; }
         install -m 0644 -o "$utilisateur" -g "$(id -gn "$utilisateur")" "$tmp"/*.zsh "$dossier/"
         rm -rf "$tmp"
     fi
-    journal "raccourcis fzf installés ($(version_fzf))"
+    journal "raccourcis fzf installés ($(version_paquet fzf))"
+}
+
+# Neovim : init.lua et mini.nvim (paquet natif, sans gestionnaire d'extensions).
+dossier_mini() { printf '%s/.local/share/nvim/site/pack/terminal/start/mini.nvim' "$1"; }
+
+installer_neovim() {
+    local maison="$1"
+    [[ $avec_outils -eq 1 ]] && command -v nvim >/dev/null || return 0
+    en_tant_que mkdir -p "$(dirname "$(dossier_mini "$maison")")" "$maison/.config/nvim"
+    recuperer mini.nvim "$MINI_DEPOT" "$MINI_COMMIT" "$(dossier_mini "$maison")"
+    poser "$RACINE/config/nvim/init.lua" "$maison/.config/nvim/init.lua"
 }
 
 # Le MOTD est commun au système : posé dans update-motd.d (pam_motd l'affiche
@@ -394,6 +423,11 @@ desinstaller() {
     if [[ -e "$maison/.vimrc" ]]; then
         restaurer "$maison/.vimrc" "$RACINE/config/vimrc"
     fi
+    if [[ -e "$maison/.config/nvim/init.lua" ]]; then
+        restaurer "$maison/.config/nvim/init.lua" "$RACINE/config/nvim/init.lua"
+        rmdir "$maison/.config/nvim" 2>/dev/null || true
+    fi
+    rm -rf -- "$maison/.local/share/nvim/site/pack/terminal"
     if [[ -e "$MOTD_CIBLE" ]]; then
         restaurer "$MOTD_CIBLE" "$RACINE/config/motd-avalon"
     fi
@@ -443,10 +477,13 @@ preparer_hors_ligne() {
         telecharger root "$depot" "$commit" "$sortie/sources/$nom"
     done
     if [[ $avec_outils -eq 1 ]]; then
-        telecharger_fzf_shell "$(version_fzf)" "$sortie/sources/fzf-shell" \
-            || erreur "raccourcis zsh de fzf $(version_fzf) introuvables"
+        telecharger_fzf_shell "$(version_paquet fzf)" "$sortie/sources/fzf-shell" \
+            || erreur "raccourcis zsh de fzf $(version_paquet fzf) introuvables"
     fi
-    for nom in ohmyzsh fzf-shell $(printf '%s\n' "${PLUGINS[@]}" | cut -d' ' -f1); do
+    if printf '%s\n' "${paquets[@]}" | grep -qx neovim; then
+        telecharger root "$MINI_DEPOT" "$MINI_COMMIT" "$sortie/sources/mini.nvim"
+    fi
+    for nom in ohmyzsh fzf-shell mini.nvim $(printf '%s\n' "${PLUGINS[@]}" | cut -d' ' -f1); do
         [[ -d "$sortie/sources/$nom" ]] || continue
         tar -cf "$sortie/sources/$nom.tar" -C "$sortie/sources/$nom" .
         rm -rf "${sortie:?}/sources/$nom"
@@ -490,6 +527,7 @@ main() {
         poser "$RACINE/config/vimrc" "$maison/.vimrc"
     fi
     installer_fzf_shell "$maison"
+    installer_neovim "$maison"
     if [[ $avec_motd -eq 1 ]]; then
         installer_motd
     fi
