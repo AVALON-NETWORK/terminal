@@ -1,0 +1,88 @@
+name: Publication
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  paquets:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - { image: "debian:12", nom: debian-12 }
+          - { image: "debian:13", nom: debian-13 }
+          - { image: "ubuntu:22.04", nom: ubuntu-22.04 }
+          - { image: "ubuntu:24.04", nom: ubuntu-24.04 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Paquet hors ligne
+        env:
+          IMAGE: ${{ matrix.image }}
+          NOM: ${{ matrix.nom }}
+          ETIQUETTE: ${{ github.ref_name }}
+        run: |
+          dossier="terminal-${ETIQUETTE#v}-$NOM"
+          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP:/sortie" "$IMAGE" \
+            /src/terminal.sh --preparer-hors-ligne "/sortie/$dossier"
+          sudo tar -C "$RUNNER_TEMP" --owner=0 --group=0 --sort=name -czf "$dossier.tar.gz" "$dossier"
+      - name: Essai sans réseau
+        env:
+          IMAGE: ${{ matrix.image }}
+          NOM: ${{ matrix.nom }}
+          ETIQUETTE: ${{ github.ref_name }}
+        run: |
+          docker run --rm --network none -v "$PWD:/w:ro" "$IMAGE" bash -euc "
+            useradd -m demo
+            tar -C /tmp -xzf /w/terminal-${ETIQUETTE#v}-$NOM.tar.gz
+            /tmp/terminal-${ETIQUETTE#v}-$NOM/terminal.sh --hors-ligne -u demo
+            /w/scripts/verifier-installation.sh demo
+          "
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.nom }}
+          path: terminal-*.tar.gz
+          if-no-files-found: error
+
+  publier:
+    needs: paquets
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Empreintes
+        run: cd dist && sha256sum terminal-*.tar.gz > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/terminal-*.tar.gz
+      - name: Version GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ETIQUETTE: ${{ github.ref_name }}
+        run: |
+          version="${ETIQUETTE#v}"
+          awk -v v="## [$version]" '$0 ~ "^## \\[" { dedans = index($0, v) == 1; next } dedans' CHANGELOG.md > notes.md
+          cat >> notes.md <<'EOF'
+
+          ### Installation hors ligne
+          Télécharger le paquet de la distribution cible, vérifier son empreinte
+          (`sha256sum -c SHA256SUMS --ignore-missing`) ou son attestation
+          (`gh attestation verify <fichier> --repo AVALON-NETWORK/terminal`), puis :
+          `tar -xzf terminal-<version>-<distribution>.tar.gz && sudo ./terminal-*/terminal.sh --hors-ligne`.
+          EOF
+          sed -i 's/^          //' notes.md
+          gh release create "$ETIQUETTE" dist/* --title "terminal $version" --notes-file notes.md --verify-tag

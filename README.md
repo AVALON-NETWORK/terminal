@@ -2,9 +2,26 @@
 
 [![CI](https://github.com/AVALON-NETWORK/terminal/actions/workflows/ci.yml/badge.svg)](https://github.com/AVALON-NETWORK/terminal/actions/workflows/ci.yml)
 
-Un terminal prêt à l'emploi pour Debian et Ubuntu : zsh, Oh My Zsh, trois
-extensions (suggestions, coloration, complétions) et tmux, installés pour le
-compte de ton choix. · [English below](#english)
+Un terminal complet et prêt à l'emploi pour Debian et Ubuntu, installé en une
+commande, en ligne ou sans réseau. · [English below](#english)
+
+## Ce que tu obtiens
+
+| Domaine | Outils |
+|---|---|
+| Shell | zsh, Oh My Zsh (thème `obraun`), suggestions, coloration syntaxique, complétions |
+| Fichiers | `ls` par **eza** (couleurs, état git, `ll`, `la`, `lt` en arbre), `cat` et `man` par **bat** |
+| Recherche | **fd** (fichiers), **ripgrep** (`rg`, contenu), **fzf** : Ctrl-R historique, Ctrl-T fichiers avec aperçu, Alt-C dossiers |
+| Navigation | **zoxide** : `z projet` saute dans un dossier déjà visité, `zi` le choisit |
+| Système | **btop** (processus), **ncdu** (place disque), **duf** (partitions), **jq**, **tree** |
+| git | **delta** : diffs lisibles avec coloration syntaxique |
+| Édition | **vim** avec un `.vimrc` sans extension (numéros relatifs, annulation persistante) |
+| Sessions | **tmux** (souris, couleurs 24 bits), une session par utilisateur ouverte d'office |
+| Accueil | MOTD AVALON NETWORK : bannière et état du système à chaque connexion |
+
+Tous les paquets viennent des dépôts officiels de la distribution. Quand l'un
+manque (`eza` et `delta` sur les versions anciennes), le script prend son
+remplaçant (`exa`) ou s'en passe.
 
 ## Installation
 
@@ -19,45 +36,86 @@ sudo ./terminal.sh -u alice         # pour un autre compte
 |---|---|
 | `-u`, `--utilisateur NOM` | compte à configurer (défaut : celui qui lance `sudo`) |
 | `--maj` | met aussi le système à jour (`apt-get upgrade`) |
+| `--sans-outils` | zsh, Oh My Zsh et tmux seulement |
+| `--sans-motd` | ne pose pas le message d'accueil du système |
 | `--garder-shell` | ne change pas le shell de connexion |
-| `-h`, `--aide` | affiche l'aide |
+| `--hors-ligne [DOSSIER]` | installe depuis un paquet hors ligne |
+| `--preparer-hors-ligne DOSSIER` | prépare ce paquet |
+| `--desinstaller` | remet le compte dans son état d'avant |
+| `-V`, `--version` / `-h`, `--aide` | version / aide |
 
-Le script peut être relancé sans risque : il ne refait que ce qui manque, et
-sauvegarde tout fichier qu'il remplace (`~/.zshrc.avant-terminal.<date>`).
-`TERMINAL_SANS_TMUX=1` désactive l'ouverture automatique de tmux.
+| Variable | Effet |
+|---|---|
+| `TERMINAL_SANS_TMUX=1` | pas de session tmux automatique |
+| `TERMINAL_SANS_ALIAS=1` | `ls` et `cat` d'origine |
+| `AVALON_MOTD_SANS_COULEUR=1` | MOTD en noir et blanc |
 
-## Ce qui est installé
+## Sans réseau
 
-- **Paquets** : `zsh`, `tmux`, `git`, `ca-certificates`.
-- **Oh My Zsh** et les extensions `zsh-autosuggestions`,
-  `zsh-syntax-highlighting` et `zsh-completions`, chacune à un commit épinglé
-  dans le script : aucun script distant n'est exécuté.
-- **Configuration** : [`config/zshrc`](config/zshrc) (thème `obraun`, session
-  tmux par utilisateur) et [`config/tmux.conf`](config/tmux.conf) (souris,
-  couleurs 24 bits, historique de 50 000 lignes).
+Chaque [version](https://github.com/AVALON-NETWORK/terminal/releases) joint un
+paquet par distribution (Debian 12 et 13, Ubuntu 22.04 et 24.04) : les `.deb`
+et toutes leurs dépendances, Oh My Zsh et les extensions, avec leurs empreintes.
 
-Testé en CI à chaque changement sur Debian 12 et 13, Ubuntu 22.04 et 24.04.
+```sh
+sha256sum -c SHA256SUMS --ignore-missing      # ou : gh attestation verify <fichier> --repo AVALON-NETWORK/terminal
+tar -xzf terminal-2.0.0-debian-12.tar.gz
+sudo ./terminal-2.0.0-debian-12/terminal.sh --hors-ligne
+```
+
+Pour une autre version de distribution, prépare le paquet sur une machine
+connectée identique : `sudo ./terminal.sh --preparer-hors-ligne /chemin/paquet`.
+Le paquet refuse de s'installer sur une autre distribution et vérifie ses
+empreintes avant tout ; apt n'y prend que ce qui manque, sans toucher aux
+sources du système.
+
+## Mise à jour et désinstallation
+
+```sh
+git pull && sudo ./terminal.sh      # passe aux versions épinglées suivantes
+sudo ./terminal.sh --desinstaller   # rend le shell et les fichiers d'origine
+```
+
+Le script est idempotent : relancé, il ne refait que ce qui manque et
+sauvegarde tout fichier qu'il remplace (`.avant-terminal.<date>`). Oh My Zsh ne
+se met pas à jour seul : il quitterait le commit vérifié. La désinstallation
+restaure les sauvegardes et le shell d'origine, retire le MOTD, et garde de côté
+tout fichier modifié depuis (`.apres-terminal.<date>`), jamais effacé. Les
+paquets restent installés.
+
+## Qualité
+
+Chaque changement est testé sur les quatre distributions : installation en
+ligne et sans réseau, chaque outil et chaque raccourci vérifié, second passage,
+temps de démarrage de zsh (moins de 100 ms) et désinstallation.
+`scripts/epinglages.sh` signale les nouvelles versions des dépendances
+épinglées, et `--appliquer` les reporte.
 
 ---
 
 ## English
 
-A ready-to-use terminal for Debian and Ubuntu: zsh, Oh My Zsh, three plugins
-(autosuggestions, syntax highlighting, completions) and tmux, set up for the
-account of your choice.
+A complete, ready-to-use terminal for Debian and Ubuntu, installed with one
+command, online or fully offline: zsh with Oh My Zsh and plugins, **eza** for
+`ls`, **bat** for `cat` and man pages, **fd**, **ripgrep**, **fzf** key bindings
+(Ctrl-R, Ctrl-T, Alt-C), **zoxide**, **btop**, **ncdu**, **duf**, **delta**,
+**jq**, **tree**, **vim** with a plugin-free `.vimrc`, **tmux**, and an AVALON
+NETWORK login banner with system status. All packages come from the official
+distribution archives.
 
 ```sh
-git clone https://github.com/AVALON-NETWORK/terminal.git
-cd terminal
-sudo ./terminal.sh                  # for the account running sudo
-sudo ./terminal.sh -u alice         # for another account
+git clone https://github.com/AVALON-NETWORK/terminal.git && cd terminal
+sudo ./terminal.sh            # or: sudo ./terminal.sh -u alice
 ```
 
-Options: `-u`/`--utilisateur NAME` (account to set up), `--maj` (also upgrade
-the system), `--garder-shell` (keep the login shell), `-h`/`--aide`. The script
-is idempotent and backs up every file it replaces. Oh My Zsh and the plugins are
-fetched at pinned commits; no remote script is run. Tested in CI on Debian 12
-and 13, Ubuntu 22.04 and 24.04.
+**Offline:** every release ships one bundle per distribution (Debian 12 and 13,
+Ubuntu 22.04 and 24.04) with all `.deb` dependencies and the pinned sources,
+checksummed and attested. Extract it and run `sudo ./terminal.sh --hors-ligne`.
+Build your own with `--preparer-hors-ligne DIR` on an identical connected host.
+
+The script is idempotent, fetches Oh My Zsh and plugins at pinned commits (no
+remote script is ever run), backs up every file it replaces, and
+`--desinstaller` restores the previous state. Tested in CI on all four
+distributions, online and offline.
 
 ## Licence
 

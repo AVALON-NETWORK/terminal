@@ -10,13 +10,21 @@ permissions:
   contents: read
 
 jobs:
-  shellcheck:
+  analyse:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: shellcheck --version && shellcheck -x terminal.sh
+      - name: shellcheck
+        run: shellcheck --version && shellcheck -x terminal.sh scripts/*.sh config/motd-avalon
+      - name: Syntaxe zsh et vim
+        run: |
+          sudo apt-get install -y -qq zsh vim >/dev/null
+          zsh -n config/zshrc
+          vim -u config/vimrc -N -es -c 'qa!' </dev/null
+      - name: Épinglages en retard (information)
+        run: ./scripts/epinglages.sh
 
   installation:
     runs-on: ubuntu-24.04
@@ -29,25 +37,70 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Compte d'essai
-        run: useradd -m -s /bin/bash demo
+      - name: Compte d'essai avec son propre .zshrc
+        run: |
+          useradd -m -s /bin/bash demo
+          echo "# zshrc d'origine" > /home/demo/.zshrc
+          chown demo:demo /home/demo/.zshrc
       - name: Première installation
         run: ./terminal.sh --utilisateur demo
       - name: Vérifications
+        run: ./scripts/verifier-installation.sh demo
+      - name: Temps de démarrage de zsh
         run: |
-          set -eu
-          test "$(getent passwd demo | cut -d: -f7)" = "$(command -v zsh)"
-          test "$(stat -c %U /home/demo/.zshrc /home/demo/.tmux.conf /home/demo/.oh-my-zsh | sort -u)" = demo
-          cmp config/zshrc /home/demo/.zshrc
-          cmp config/tmux.conf /home/demo/.tmux.conf
-          for p in zsh-autosuggestions zsh-syntax-highlighting zsh-completions; do
-            test -d "/home/demo/.oh-my-zsh/custom/plugins/$p/.git"
-          done
-          runuser -u demo -- env TERMINAL_SANS_TMUX=1 HOME=/home/demo zsh -i -c 'print -r -- "zsh $ZSH_VERSION, thème $ZSH_THEME"' 2>&1 | tee sortie.txt
-          ! grep -iE "error|erreur|not found|introuvable" sortie.txt
-          tmux -L essai -f /home/demo/.tmux.conf new-session -d \; show -g status-style \; kill-server
+          zsh_demo() { runuser -u demo -- env TERMINAL_SANS_TMUX=1 HOME=/home/demo zsh -i -c 'true'; }
+          zsh_demo >/dev/null 2>&1
+          debut=$(date +%s%N); for _ in 1 2 3 4 5; do zsh_demo >/dev/null 2>&1; done; fin=$(date +%s%N)
+          ms=$(( (fin - debut) / 5000000 ))
+          echo "démarrage moyen de zsh (${{ matrix.image }}) : ${ms} ms" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$ms" -lt 1500
+      - name: MOTD
+        run: /etc/update-motd.d/05-avalon | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Seconde installation (idempotente)
         run: |
           ./terminal.sh --utilisateur demo 2>&1 | tee seconde.txt
-          ! ls -a /home/demo | grep -q avant-terminal
+          test "$(ls -a /home/demo | grep -c avant-terminal)" = 1
           grep -q "déjà à jour" seconde.txt
+      - name: Désinstallation
+        run: |
+          set -eu
+          echo "alias perso=true" >> /home/demo/.zshrc
+          ./terminal.sh --utilisateur demo --desinstaller
+          test "$(getent passwd demo | cut -d: -f7)" = /bin/bash
+          test "$(cat /home/demo/.zshrc)" = "# zshrc d'origine"
+          grep -q "alias perso" /home/demo/.zshrc.apres-terminal.*
+          test ! -e /home/demo/.tmux.conf
+          test ! -e /home/demo/.vimrc
+          test ! -e /home/demo/.oh-my-zsh
+          test ! -e /etc/update-motd.d/05-avalon
+          test ! -e /home/demo/.local/state/terminal
+
+  hors-ligne:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "debian:13", "ubuntu:22.04", "ubuntu:24.04"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Préparation du paquet (avec réseau)
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP:/sortie" ${{ matrix.image }} \
+            /src/terminal.sh --preparer-hors-ligne /sortie/paquet
+          du -sh "$RUNNER_TEMP/paquet" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Installation sans réseau
+        run: |
+          docker run --rm --network none -v "$RUNNER_TEMP/paquet:/paquet:ro" -v "$PWD/scripts:/scripts:ro" \
+            ${{ matrix.image }} bash -euc '
+              useradd -m -s /bin/bash demo
+              if getent hosts deb.debian.org >/dev/null 2>&1; then echo "le réseau devrait être coupé"; exit 1; fi
+              /paquet/terminal.sh --hors-ligne /paquet --utilisateur demo
+              /scripts/verifier-installation.sh demo
+            '
+      - name: Paquet altéré refusé
+        run: |
+          sudo sh -c "echo altération >> '$RUNNER_TEMP/paquet/config/zshrc'"
+          ! docker run --rm --network none -v "$RUNNER_TEMP/paquet:/paquet:ro" ${{ matrix.image }} \
+            bash -c 'useradd -m demo && /paquet/terminal.sh --hors-ligne /paquet -u demo'

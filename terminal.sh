@@ -1,20 +1,33 @@
 #!/usr/bin/env bash
 # -----------------------------------------------------------------------------
-# terminal.sh : installe un terminal zsh + Oh My Zsh + tmux prêt à l'emploi
-# sur Debian et Ubuntu, pour l'utilisateur choisi.
+# terminal.sh : installe un terminal complet sur Debian et Ubuntu pour le
+# compte choisi : zsh, Oh My Zsh, tmux, vim, des outils modernes (eza, bat,
+# fd, ripgrep, fzf, zoxide, btop, ncdu, duf, delta, jq, tree) et un MOTD.
+# En ligne, ou hors ligne depuis un paquet préparé.
 #
 # Usage : sudo ./terminal.sh [options]
-#   -u, --utilisateur NOM  compte à configurer (défaut : celui qui a lancé sudo)
-#       --maj              met aussi le système à jour (apt-get upgrade)
-#       --garder-shell     ne change pas le shell de connexion
-#   -h, --aide             affiche cette aide
+#   -u, --utilisateur NOM        compte à configurer (défaut : celui qui a lancé sudo)
+#       --maj                    met aussi le système à jour (apt-get upgrade)
+#       --sans-outils            zsh, Oh My Zsh et tmux seulement
+#       --sans-motd              ne pose pas le message d'accueil du système
+#       --garder-shell           ne change pas le shell de connexion
+#       --hors-ligne [DOSSIER]   installe sans réseau depuis un paquet préparé
+#                                (défaut : le dossier du script)
+#       --preparer-hors-ligne D  prépare ce paquet dans D (machine connectée,
+#                                même distribution et même version que la cible)
+#       --desinstaller           remet le compte dans son état d'avant
+#   -V, --version                affiche la version
+#   -h, --aide                   affiche cette aide
 #
 # Le script est idempotent : le relancer met les fichiers à jour et sauvegarde
-# ceux qu'il remplace (suffixe .avant-terminal.<date>).
+# ceux qu'il remplace (suffixe .avant-terminal.<date>). --desinstaller restaure
+# ces sauvegardes et le shell d'origine ; les paquets restent installés.
 # -----------------------------------------------------------------------------
 set -euo pipefail
 
-# Versions épinglées (commits vérifiés à la récupération).
+readonly TERMINAL_VERSION="2.0.0"
+
+# Dépendances git, épinglées à des commits vérifiés.
 readonly OMZ_DEPOT="https://github.com/ohmyzsh/ohmyzsh.git"
 readonly OMZ_COMMIT="00c141115932577ef6b619e18e9238bf3ffdb283"
 readonly PLUGINS=(
@@ -23,6 +36,15 @@ readonly PLUGINS=(
     "zsh-completions https://github.com/zsh-users/zsh-completions.git 28c5bdcaf81bb89e56d0df8267d822c3b8aed9e0"
 )
 
+# Paquets Debian et Ubuntu. Dans chaque groupe d'outils, le premier paquet
+# disponible est retenu (eza n'existe pas partout, exa le remplace).
+readonly PAQUETS_BASE=(zsh tmux git ca-certificates)
+readonly OUTILS=(
+    "eza exa" "bat" "fd-find" "ripgrep" "fzf" "zoxide" "btop htop"
+    "ncdu" "duf" "git-delta" "jq" "tree" "vim"
+)
+readonly MOTD_CIBLE="/etc/update-motd.d/05-avalon"
+
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly RACINE
 DATE_SAUVEGARDE="$(date +%Y%m%d-%H%M%S)"
@@ -30,7 +52,14 @@ readonly DATE_SAUVEGARDE
 
 utilisateur="${SUDO_USER:-root}"
 mise_a_jour=0
+avec_outils=1
+avec_motd=1
 changer_shell=1
+action=installer
+hors_ligne=""
+preparation=""
+# Options apt du dépôt local d'un paquet hors ligne (vide en ligne).
+APT_OPTS=()
 
 journal() { printf '%s [terminal] %s\n' "$(date '+%H:%M:%S')" "$*" >&2; }
 erreur() { journal "erreur : $*"; exit 1; }
@@ -46,35 +75,113 @@ lire_options() {
                 shift 2
                 ;;
             --maj) mise_a_jour=1; shift ;;
+            --sans-outils) avec_outils=0; shift ;;
+            --sans-motd) avec_motd=0; shift ;;
             --garder-shell) changer_shell=0; shift ;;
+            --hors-ligne)
+                if [[ $# -ge 2 && "$2" != -* ]]; then
+                    hors_ligne="$2"
+                    shift 2
+                else
+                    hors_ligne="$RACINE"
+                    shift
+                fi
+                ;;
+            --preparer-hors-ligne)
+                [[ $# -ge 2 ]] || erreur "$1 attend un dossier"
+                action=preparer
+                preparation="$2"
+                shift 2
+                ;;
+            --desinstaller) action=desinstaller; shift ;;
+            -V | --version) echo "terminal $TERMINAL_VERSION"; exit 0 ;;
             -h | --aide) aide; exit 0 ;;
             *) erreur "option inconnue : $1 (voir --aide)" ;;
         esac
     done
+    if [[ -n "$hors_ligne" && "$action" != installer ]]; then
+        erreur "--hors-ligne ne se combine qu'avec une installation"
+    fi
+}
+
+# systeme : « ID VERSION_ID ID_LIKE », lus dans un shell isolé : os-release
+# définit des variables (VERSION, NAME…) étrangères au script.
+systeme() {
+    # shellcheck disable=SC2016
+    env -i bash -c '. /etc/os-release && printf "%s %s %s" "${ID:-}" "${VERSION_ID:-}" "${ID_LIKE:-}"'
 }
 
 verifier_systeme() {
     [[ $EUID -eq 0 ]] || erreur "à lancer avec sudo ou en root"
     [[ -r /etc/os-release ]] || erreur "/etc/os-release introuvable"
-    # shellcheck source=/dev/null
-    . /etc/os-release
-    case " ${ID:-} ${ID_LIKE:-} " in
+    case " $(systeme) " in
         *" debian "* | *" ubuntu "*) ;;
-        *) erreur "distribution non prise en charge (${ID:-inconnue}) : Debian ou Ubuntu seulement" ;;
+        *) erreur "distribution non prise en charge ($(systeme)) : Debian ou Ubuntu seulement" ;;
     esac
-    getent passwd "$utilisateur" >/dev/null || erreur "compte inconnu : $utilisateur"
+    if [[ "$action" != preparer ]]; then
+        getent passwd "$utilisateur" >/dev/null || erreur "compte inconnu : $utilisateur"
+    fi
+}
+
+# disponible PAQUET : vrai si apt connaît un candidat à installer.
+disponible() {
+    local candidat
+    candidat="$(apt-cache "${APT_OPTS[@]}" policy "$1" 2>/dev/null | sed -n 's/^  Candidate: //p')"
+    [[ -n "$candidat" && "$candidat" != "(none)" ]]
+}
+
+# paquets_voulus : la liste à installer, outils compris s'ils sont demandés.
+paquets_voulus() {
+    printf '%s\n' "${PAQUETS_BASE[@]}"
+    [[ $avec_outils -eq 1 ]] || return 0
+    local groupe p
+    for groupe in "${OUTILS[@]}"; do
+        for p in $groupe; do
+            if disponible "$p"; then
+                printf '%s\n' "$p"
+                continue 2
+            fi
+        done
+        journal "aucun paquet disponible pour : $groupe (ignoré)"
+    done
+}
+
+# ouvrir_depot_local : lit le dépôt apt du paquet hors ligne à part, sans
+# toucher aux sources ni aux listes du système.
+ouvrir_depot_local() {
+    local depot="$hors_ligne/debs" attendu etat
+    [[ -f "$depot/Packages" ]] || erreur "paquet hors ligne incomplet : $depot/Packages introuvable"
+    attendu="$(cat "$hors_ligne/SYSTEME")"
+    [[ "$(systeme | cut -d' ' -f1,2)" == "$attendu" ]] \
+        || erreur "paquet préparé pour « $attendu », système « $(systeme | cut -d' ' -f1,2) »"
+    etat="$(mktemp -d)"
+    mkdir -p "$etat/lists/partial"
+    printf 'deb [trusted=yes] file:%s ./\n' "$depot" >"$etat/sources.list"
+    APT_OPTS=(
+        -o "Dir::Etc::sourcelist=$etat/sources.list"
+        -o "Dir::Etc::sourceparts=-"
+        -o "Dir::State::Lists=$etat/lists"
+        -o "APT::Get::List-Cleanup=0"
+        -o "APT::Sandbox::User=root"
+    )
 }
 
 installer_paquets() {
     export DEBIAN_FRONTEND=noninteractive
+    if [[ -n "$hors_ligne" ]]; then
+        journal "dépôt local : $hors_ligne/debs"
+        ouvrir_depot_local
+    fi
     journal "mise à jour de la liste des paquets"
-    apt-get update -qq
-    if [[ $mise_a_jour -eq 1 ]]; then
+    apt-get "${APT_OPTS[@]}" update -qq
+    if [[ $mise_a_jour -eq 1 && -z "$hors_ligne" ]]; then
         journal "mise à jour du système"
         apt-get upgrade -y -qq
     fi
-    journal "installation de zsh, tmux et git"
-    apt-get install -y -qq --no-install-recommends zsh tmux git ca-certificates >/dev/null
+    local paquets
+    mapfile -t paquets < <(paquets_voulus)
+    journal "installation : ${paquets[*]}"
+    apt-get "${APT_OPTS[@]}" install -y -qq --no-install-recommends "${paquets[@]}" >/dev/null
 }
 
 # en_tant_que COMMANDE... : lance une commande sous le compte configuré.
@@ -86,39 +193,55 @@ en_tant_que() {
     fi
 }
 
-# recuperer DEPOT COMMIT DOSSIER : copie exacte d'un commit, ni plus ni moins.
+# telecharger COMPTE DEPOT COMMIT DOSSIER : copie exacte d'un commit, par le
+# réseau ; COMPTE vaut « utilisateur » (le compte configuré) ou « root ».
+telecharger() {
+    local compte="$1" depot="$2" commit="$3" dossier="$4"
+    lancer() { if [[ "$compte" == utilisateur ]]; then en_tant_que "$@"; else "$@"; fi; }
+    lancer git init -q "$dossier"
+    lancer git -C "$dossier" fetch -q --depth 1 "$depot" "$commit"
+    lancer git -C "$dossier" -c advice.detachedHead=false checkout -q FETCH_HEAD
+}
+
+# recuperer NOM DEPOT COMMIT DOSSIER : pose un commit vérifié, depuis le réseau
+# ou depuis l'archive du paquet hors ligne.
 recuperer() {
-    local depot="$1" commit="$2" dossier="$3"
+    local nom="$1" depot="$2" commit="$3" dossier="$4"
     if [[ -d "$dossier/.git" ]] \
         && [[ "$(en_tant_que git -C "$dossier" rev-parse HEAD 2>/dev/null)" == "$commit" ]]; then
-        journal "$(basename "$dossier") déjà à jour"
+        journal "$nom déjà à jour"
         return
     fi
-    journal "récupération de $(basename "$dossier") (${commit:0:12})"
+    journal "récupération de $nom (${commit:0:12})"
     if [[ -e "$dossier" ]]; then
         mv "$dossier" "$dossier.avant-terminal.$DATE_SAUVEGARDE"
     fi
-    en_tant_que git init -q "$dossier"
-    en_tant_que git -C "$dossier" fetch -q --depth 1 "$depot" "$commit"
-    en_tant_que git -C "$dossier" -c advice.detachedHead=false checkout -q FETCH_HEAD
+    if [[ -n "$hors_ligne" ]]; then
+        local archive="$hors_ligne/sources/$nom.tar"
+        [[ -f "$archive" ]] || erreur "archive absente du paquet : $archive"
+        en_tant_que mkdir -p "$dossier"
+        en_tant_que tar -xf "$archive" -C "$dossier"
+    else
+        telecharger utilisateur "$depot" "$commit" "$dossier"
+    fi
     [[ "$(en_tant_que git -C "$dossier" rev-parse HEAD)" == "$commit" ]] \
-        || erreur "commit inattendu pour $depot"
+        || erreur "commit inattendu pour $nom"
 }
 
 installer_oh_my_zsh() {
     local maison="$1"
-    recuperer "$OMZ_DEPOT" "$OMZ_COMMIT" "$maison/.oh-my-zsh"
+    recuperer ohmyzsh "$OMZ_DEPOT" "$OMZ_COMMIT" "$maison/.oh-my-zsh"
     local ligne nom depot commit
     for ligne in "${PLUGINS[@]}"; do
         read -r nom depot commit <<<"$ligne"
-        recuperer "$depot" "$commit" "$maison/.oh-my-zsh/custom/plugins/$nom"
+        recuperer "$nom" "$depot" "$commit" "$maison/.oh-my-zsh/custom/plugins/$nom"
     done
 }
 
-# poser SOURCE CIBLE : installe un fichier de configuration, en sauvegardant
+# poser SOURCE CIBLE [MODE PROPRIETAIRE] : installe un fichier, en sauvegardant
 # l'ancien s'il diffère.
 poser() {
-    local source="$1" cible="$2"
+    local source="$1" cible="$2" mode="${3:-0644}" proprietaire="${4:-$utilisateur}"
     if [[ -f "$cible" ]] && cmp -s "$source" "$cible"; then
         journal "$(basename "$cible") déjà à jour"
         return
@@ -127,34 +250,251 @@ poser() {
         journal "sauvegarde de $cible"
         mv "$cible" "$cible.avant-terminal.$DATE_SAUVEGARDE"
     fi
-    install -m 0644 -o "$utilisateur" -g "$(id -gn "$utilisateur")" "$source" "$cible"
+    install -m "$mode" -o "$proprietaire" -g "$(id -gn "$proprietaire")" "$source" "$cible"
     journal "$(basename "$cible") installé"
 }
 
+# Raccourcis zsh de fzf (Ctrl-R, Ctrl-T, Alt-C). fzf 0.48 et plus les donne
+# par `fzf --zsh` ; avant, ils sont dans /usr/share/doc, que les images Ubuntu
+# minimales excluent. Dans ce cas, on prend les fichiers de l'étiquette amont
+# exacte de la version installée.
+readonly FZF_DEPOT="https://github.com/junegunn/fzf.git"
+
+# version_fzf : version amont du paquet, installé ou candidat (préparation).
+version_fzf() {
+    local v
+    v="$(dpkg-query -W -f='${Version}' fzf 2>/dev/null || true)"
+    if [[ -z "$v" ]]; then
+        v="$(apt-cache "${APT_OPTS[@]}" policy fzf | sed -n 's/^  Candidate: //p')"
+    fi
+    # 1:0.44.1-1ubuntu0.2 -> 0.44.1 (époque, révision Debian et suffixes retirés)
+    sed -e 's/^[0-9]*://' -e 's/-[^-]*$//' -e 's/[+~].*//' <<<"$v"
+}
+
+# telecharger_fzf_shell VERSION DOSSIER : key-bindings.zsh et completion.zsh.
+telecharger_fzf_shell() {
+    local version="$1" dossier="$2" etiquette tmp
+    for etiquette in "v$version" "$version"; do
+        git ls-remote --exit-code --tags "$FZF_DEPOT" "refs/tags/$etiquette" >/dev/null 2>&1 || continue
+        tmp="$(mktemp -d)"
+        git -C "$tmp" init -q
+        git -C "$tmp" fetch -q --depth 1 "$FZF_DEPOT" "refs/tags/$etiquette"
+        git -C "$tmp" -c advice.detachedHead=false checkout -q FETCH_HEAD
+        mkdir -p "$dossier"
+        cp "$tmp/shell/key-bindings.zsh" "$tmp/shell/completion.zsh" "$dossier/"
+        rm -rf "$tmp"
+        return 0
+    done
+    return 1
+}
+
+installer_fzf_shell() {
+    local maison="$1" dossier
+    [[ $avec_outils -eq 1 ]] && command -v fzf >/dev/null || return 0
+    if fzf --zsh >/dev/null 2>&1 || [[ -r /usr/share/doc/fzf/examples/key-bindings.zsh ]]; then
+        return 0
+    fi
+    dossier="$maison/.local/share/terminal/fzf"
+    if [[ -f "$dossier/key-bindings.zsh" ]]; then
+        journal "raccourcis fzf déjà en place"
+        return 0
+    fi
+    en_tant_que mkdir -p "$dossier"
+    if [[ -n "$hors_ligne" ]]; then
+        en_tant_que tar -xf "$hors_ligne/sources/fzf-shell.tar" -C "$dossier"
+    else
+        local tmp
+        tmp="$(mktemp -d)"
+        telecharger_fzf_shell "$(version_fzf)" "$tmp" || { journal "raccourcis fzf introuvables (ignoré)"; rm -rf "$tmp"; return 0; }
+        install -m 0644 -o "$utilisateur" -g "$(id -gn "$utilisateur")" "$tmp"/*.zsh "$dossier/"
+        rm -rf "$tmp"
+    fi
+    journal "raccourcis fzf installés ($(version_fzf))"
+}
+
+# Le MOTD est commun au système : posé dans update-motd.d (pam_motd l'affiche
+# à chaque connexion), le motd statique Debian n'est pas touché.
+installer_motd() {
+    mkdir -p "$(dirname "$MOTD_CIBLE")"
+    poser "$RACINE/config/motd-avalon" "$MOTD_CIBLE" 0755 root
+}
+
+# Dossier d'état : le shell d'origine, pour pouvoir le rendre.
+dossier_etat() { printf '%s/.local/state/terminal' "$1"; }
+
 changer_shell_de_connexion() {
-    local zsh
+    local maison="$1" zsh actuel etat
     zsh="$(command -v zsh)"
-    if [[ "$(getent passwd "$utilisateur" | cut -d: -f7)" == "$zsh" ]]; then
+    actuel="$(getent passwd "$utilisateur" | cut -d: -f7)"
+    if [[ "$actuel" == "$zsh" ]]; then
         journal "zsh est déjà le shell de $utilisateur"
         return
     fi
+    etat="$(dossier_etat "$maison")"
+    en_tant_que mkdir -p "$etat"
+    [[ -f "$etat/shell-avant" ]] || printf '%s\n' "$actuel" | en_tant_que tee "$etat/shell-avant" >/dev/null
     chsh -s "$zsh" "$utilisateur"
     journal "shell de $utilisateur : $zsh"
+}
+
+# derniere_sauvegarde CHEMIN : la sauvegarde la plus récente, ou rien.
+derniere_sauvegarde() {
+    local s
+    s="$(compgen -G "$1.avant-terminal.*" | sort | tail -n 1 || true)"
+    printf '%s' "$s"
+}
+
+# restaurer CHEMIN [MODELE] : remet la dernière sauvegarde, ou retire ce que le
+# script a posé. Un fichier modifié depuis (différent de MODELE) est gardé de
+# côté plutôt qu'effacé.
+restaurer() {
+    local cible="$1" modele="${2:-}" sauvegarde
+    sauvegarde="$(derniere_sauvegarde "$cible")"
+    if [[ -n "$modele" && -f "$cible" ]] && ! cmp -s "$modele" "$cible"; then
+        mv -- "$cible" "$cible.apres-terminal.$DATE_SAUVEGARDE"
+        journal "$(basename "$cible") modifié depuis l'installation : gardé en $(basename "$cible").apres-terminal.$DATE_SAUVEGARDE"
+    elif [[ -e "$cible" ]]; then
+        rm -rf -- "$cible"
+    fi
+    if [[ -n "$sauvegarde" ]]; then
+        mv -- "$sauvegarde" "$cible"
+        journal "$(basename "$cible") restauré depuis $(basename "$sauvegarde")"
+    elif [[ -n "$modele" || -e "$cible" ]]; then
+        journal "$(basename "$cible") retiré"
+    fi
+}
+
+# ajouts_personnels DOSSIER : vrai si custom/ contient autre chose que les
+# exemples d'Oh My Zsh et les extensions posées par ce script.
+ajouts_personnels() {
+    local custom="$1/custom" chemin
+    [[ -d "$custom" ]] || return 1
+    while IFS= read -r chemin; do
+        case "$chemin" in
+            example.zsh | plugins/example | plugins/example/* | themes/example.zsh-theme) ;;
+            plugins/zsh-autosuggestions* | plugins/zsh-syntax-highlighting* | plugins/zsh-completions*) ;;
+            *) return 0 ;;
+        esac
+    done < <(cd "$custom" && find . -mindepth 1 -maxdepth 2 -printf '%P\n')
+    return 1
+}
+
+desinstaller() {
+    local maison="$1" etat shell_avant
+    etat="$(dossier_etat "$maison")"
+    if [[ -f "$etat/shell-avant" ]]; then
+        shell_avant="$(<"$etat/shell-avant")"
+        if [[ -x "$shell_avant" ]]; then
+            chsh -s "$shell_avant" "$utilisateur"
+            journal "shell de $utilisateur : $shell_avant"
+        fi
+    fi
+    restaurer "$maison/.zshrc" "$RACINE/config/zshrc"
+    restaurer "$maison/.tmux.conf" "$RACINE/config/tmux.conf"
+    if [[ -e "$maison/.vimrc" ]]; then
+        restaurer "$maison/.vimrc" "$RACINE/config/vimrc"
+    fi
+    if [[ -e "$MOTD_CIBLE" ]]; then
+        restaurer "$MOTD_CIBLE" "$RACINE/config/motd-avalon"
+    fi
+    if ajouts_personnels "$maison/.oh-my-zsh"; then
+        mv -- "$maison/.oh-my-zsh" "$maison/.oh-my-zsh.apres-terminal.$DATE_SAUVEGARDE"
+        journal ".oh-my-zsh contient des ajouts personnels : gardé en .oh-my-zsh.apres-terminal.$DATE_SAUVEGARDE"
+        local sauvegarde
+        sauvegarde="$(derniere_sauvegarde "$maison/.oh-my-zsh")"
+        [[ -z "$sauvegarde" ]] || mv -- "$sauvegarde" "$maison/.oh-my-zsh"
+    else
+        restaurer "$maison/.oh-my-zsh"
+    fi
+    rm -rf -- "$etat" "$maison/.local/share/terminal"
+    journal "désinstallé pour $utilisateur (les paquets restent installés)"
+}
+
+# preparer_hors_ligne DOSSIER : paquet complet pour une machine sans réseau de
+# la même distribution : script, configurations, dépôt apt local (paquets et
+# toutes leurs dépendances) et sources git épinglées.
+preparer_hors_ligne() {
+    local sortie="$1"
+    [[ ! -e "$sortie" ]] || erreur "$sortie existe déjà"
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends git ca-certificates apt-utils >/dev/null
+
+    mkdir -p "$sortie/debs" "$sortie/sources"
+    cp -r "$RACINE/terminal.sh" "$RACINE/config" "$RACINE/LICENSE" "$RACINE/README.md" "$sortie/"
+    systeme | cut -d' ' -f1,2 >"$sortie/SYSTEME"
+
+    local paquets tous
+    mapfile -t paquets < <(paquets_voulus)
+    # Toutes les dépendances, installées ici ou non : la cible peut être plus
+    # dépouillée que cette machine. Les noms virtuels (<…>) sont écartés.
+    mapfile -t tous < <(apt-cache depends --recurse --no-recommends --no-suggests \
+        --no-conflicts --no-breaks --no-replaces --no-enhances "${paquets[@]}" \
+        | grep -v -e '^ ' -e '^<' | sed 's/:any$//' | sort -u)
+    journal "téléchargement de ${#tous[@]} paquets (${paquets[*]} et leurs dépendances)"
+    chown _apt "$sortie/debs" 2>/dev/null || true
+    (cd "$sortie/debs" && apt-get download -qq "${tous[@]}")
+    (cd "$sortie/debs" && apt-ftparchive packages . >Packages 2>/dev/null)
+
+    local ligne nom depot commit
+    telecharger root "$OMZ_DEPOT" "$OMZ_COMMIT" "$sortie/sources/ohmyzsh"
+    for ligne in "${PLUGINS[@]}"; do
+        read -r nom depot commit <<<"$ligne"
+        telecharger root "$depot" "$commit" "$sortie/sources/$nom"
+    done
+    if [[ $avec_outils -eq 1 ]]; then
+        telecharger_fzf_shell "$(version_fzf)" "$sortie/sources/fzf-shell" \
+            || erreur "raccourcis zsh de fzf $(version_fzf) introuvables"
+    fi
+    for nom in ohmyzsh fzf-shell $(printf '%s\n' "${PLUGINS[@]}" | cut -d' ' -f1); do
+        [[ -d "$sortie/sources/$nom" ]] || continue
+        tar -cf "$sortie/sources/$nom.tar" -C "$sortie/sources/$nom" .
+        rm -rf "${sortie:?}/sources/$nom"
+    done
+    chown -R root:root "$sortie"
+    local empreintes
+    empreintes="$(cd "$sortie" && find . -type f -printf '%P\n' | sort | xargs -d '\n' sha256sum)"
+    printf '%s\n' "$empreintes" >"$sortie/SHA256SUMS"
+    journal "paquet hors ligne prêt : $sortie ($(du -sh "$sortie" | cut -f1)) pour $(cat "$sortie/SYSTEME")"
+    journal "sur la cible : sudo ./terminal.sh --hors-ligne (depuis ce dossier)"
 }
 
 main() {
     lire_options "$@"
     verifier_systeme
+    if [[ "$action" == preparer ]]; then
+        preparer_hors_ligne "$preparation"
+        return
+    fi
+
     local maison
     maison="$(getent passwd "$utilisateur" | cut -d: -f6)"
     [[ -d "$maison" ]] || erreur "dossier personnel absent : $maison"
 
+    if [[ "$action" == desinstaller ]]; then
+        desinstaller "$maison"
+        return
+    fi
+
+    if [[ -n "$hors_ligne" ]]; then
+        hors_ligne="$(cd "$hors_ligne" && pwd)"
+        [[ -f "$hors_ligne/SHA256SUMS" ]] || erreur "SHA256SUMS absent : ce dossier n'est pas un paquet hors ligne"
+        (cd "$hors_ligne" && sha256sum --quiet -c SHA256SUMS) || erreur "paquet hors ligne altéré"
+        journal "empreintes du paquet hors ligne vérifiées"
+    fi
     installer_paquets
     installer_oh_my_zsh "$maison"
     poser "$RACINE/config/zshrc" "$maison/.zshrc"
     poser "$RACINE/config/tmux.conf" "$maison/.tmux.conf"
+    if [[ $avec_outils -eq 1 ]]; then
+        poser "$RACINE/config/vimrc" "$maison/.vimrc"
+    fi
+    installer_fzf_shell "$maison"
+    if [[ $avec_motd -eq 1 ]]; then
+        installer_motd
+    fi
     if [[ $changer_shell -eq 1 ]]; then
-        changer_shell_de_connexion
+        changer_shell_de_connexion "$maison"
     fi
     journal "terminé pour $utilisateur : ouvre une nouvelle session"
 }

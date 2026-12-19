@@ -1,0 +1,43 @@
+#!/bin/sh
+# MOTD d'AVALON NETWORK, posé par terminal.sh dans /etc/update-motd.d/.
+# pam_motd l'affiche à chaque connexion ; la commande `motd` le réaffiche.
+# AVALON_MOTD_SANS_COULEUR=1 le rend en noir et blanc.
+
+if [ -n "${AVALON_MOTD_SANS_COULEUR:-}" ]; then
+    c1=''; c2=''; c3=''; c4=''; c5=''; gras=''; doux=''; fin=''
+else
+    c1='\033[38;5;51m'; c2='\033[38;5;45m'; c3='\033[38;5;39m'
+    c4='\033[38;5;33m'; c5='\033[38;5;27m'
+    gras='\033[1m'; doux='\033[38;5;245m'; fin='\033[0m'
+fi
+
+printf '\n'
+printf "${c1}%s${fin}\n" '      _     __     __     _      _        ___    _   _ '
+printf "${c2}%s${fin}\n" '     / \    \ \   / /    / \    | |      / _ \  | \ | |'
+printf "${c3}%s${fin}\n" '    / _ \    \ \ / /    / _ \   | |     | | | | |  \| |'
+printf "${c4}%s${fin}\n" '   / ___ \    \ V /    / ___ \  | |___  | |_| | | |\  |'
+printf "${c5}%s${fin}\n" '  /_/   \_\    \_/    /_/   \_\ |_____|  \___/  |_| \_|'
+printf "${doux}%s${fin}\n\n" '                                          N E T W O R K'
+
+# Libellés alignés à la main : printf compte les octets, pas les lettres
+# accentuées.
+ligne() { printf "  ${gras}%s${fin}  %s\n" "$1" "$2"; }
+
+# shellcheck disable=SC1091
+systeme=$(. /etc/os-release 2>/dev/null && printf '%s' "${PRETTY_NAME:-Linux}")
+ligne "Hôte        " "$(hostname -f 2>/dev/null || hostname)"
+ligne "Système     " "$systeme ($(uname -m))"
+ligne "Noyau       " "$(uname -r)"
+if command -v uptime >/dev/null 2>&1; then
+    ligne "En service  " "$(uptime -p 2>/dev/null | sed 's/^up //')"
+fi
+ligne "Charge      " "$(cut -d' ' -f1-3 /proc/loadavg) ($(nproc) processeurs)"
+if command -v free >/dev/null 2>&1; then
+    ligne "Mémoire     " "$(free -m | awk '/^Mem:/ {printf "%d / %d Mio (%d %%)", $3, $2, $3 * 100 / $2}')"
+fi
+ligne "Disque /    " "$(df -h / | awk 'NR == 2 {printf "%s / %s (%s)", $3, $2, $5}')"
+adresses=$(hostname -I 2>/dev/null | tr -s ' ' | sed 's/ $//')
+[ -n "$adresses" ] && ligne "Adresses    " "$adresses"
+sessions=$(who 2>/dev/null | wc -l)
+ligne "Sessions    " "$sessions"
+printf '\n'

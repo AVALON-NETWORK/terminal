@@ -1,0 +1,52 @@
+" ~/.vimrc installé par terminal.sh (AVALON NETWORK)
+" Réglages sans extension : rien à télécharger, fonctionne hors ligne.
+
+set nocompatible
+filetype plugin indent on
+syntax on
+set encoding=utf-8
+
+" Affichage
+set number relativenumber cursorline
+set laststatus=2 showcmd ruler
+set scrolloff=5 sidescrolloff=5
+set wildmenu wildmode=longest:full,full
+set splitbelow splitright
+if has('termguicolors') && $COLORTERM =~# 'truecolor\|24bit'
+    set termguicolors
+endif
+silent! colorscheme habamax
+
+" Barre d'état : fichier, modifié, type, position.
+set statusline=\ %f\ %m%r%=%y\ %{&fileencoding}\ \ %l:%c\ \ %p%%\ 
+
+" Édition
+set mouse=a
+set hidden
+set backspace=indent,eol,start
+set expandtab shiftwidth=4 tabstop=4 softtabstop=4 smartindent
+autocmd FileType make setlocal noexpandtab
+autocmd FileType yaml,json,html,css,javascript,typescript setlocal shiftwidth=2 tabstop=2 softtabstop=2
+
+" Recherche
+set ignorecase smartcase incsearch hlsearch
+let mapleader = " "
+nnoremap <leader><space> :nohlsearch<CR>
+
+" Annulation persistante et fichiers temporaires hors du dossier de travail.
+let s:etat = expand('~/.local/state/vim')
+for s:d in ['undo', 'swap', 'backup']
+    if !isdirectory(s:etat . '/' . s:d)
+        call mkdir(s:etat . '/' . s:d, 'p', 0700)
+    endif
+endfor
+let &undodir = s:etat . '/undo//'
+let &directory = s:etat . '/swap//'
+let &backupdir = s:etat . '/backup//'
+set undofile
+
+" Espaces en fin de ligne visibles.
+set list listchars=tab:»\ ,trail:·,nbsp:␣
+
+" Reprendre là où le fichier a été quitté.
+autocmd BufReadPost * if line("'\"") > 1 && line("'\"") <= line("$") | exe "normal! g`\"" | endif

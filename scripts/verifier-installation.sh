@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# verifier-installation.sh COMPTE : contrôle une installation de terminal.sh
+# (utilisé par la CI, en ligne comme hors ligne). Sort en erreur au premier écart.
+# Les commandes zsh sont passées telles quelles, entre apostrophes.
+# shellcheck disable=SC2016
+set -euo pipefail
+compte="${1:?compte attendu}"
+maison="$(getent passwd "$compte" | cut -d: -f6)"
+ok() { printf 'ok   %s\n' "$*"; }
+echec() { printf 'ÉCHEC %s\n' "$*" >&2; exit 1; }
+
+[[ "$(getent passwd "$compte" | cut -d: -f7)" == "$(command -v zsh)" ]] || echec "shell de connexion"
+ok "zsh est le shell de $compte"
+
+for f in .zshrc .tmux.conf .vimrc .oh-my-zsh; do
+    [[ "$(stat -c %U "$maison/$f")" == "$compte" ]] || echec "propriétaire de $f"
+done
+grep -q "installé par terminal.sh" "$maison/.zshrc" || echec ".zshrc non posé"
+for p in zsh-autosuggestions zsh-syntax-highlighting zsh-completions; do
+    [[ -d "$maison/.oh-my-zsh/custom/plugins/$p/.git" ]] || echec "extension $p"
+done
+ok "fichiers et extensions"
+
+un_de() { local c; for c in "$@"; do command -v "$c" >/dev/null && { echo "$c"; return; }; done; return 1; }
+for groupe in "eza exa" batcat fdfind rg fzf zoxide "btop htop" ncdu duf jq tree vim; do
+    # shellcheck disable=SC2086
+    trouve="$(un_de $groupe)" || echec "outil absent : $groupe"
+    ok "outil $trouve"
+done
+if command -v delta >/dev/null; then ok "outil delta"; else echo "info delta absent de cette distribution"; fi
+
+# ZSH_ENV=VAR=valeur ajoute une variable d'environnement au shell lancé.
+zsh_de() {
+    # shellcheck disable=SC2086
+    runuser -u "$compte" -- env TERMINAL_SANS_TMUX=1 HOME="$maison" TERM=xterm-256color ${ZSH_ENV:-} zsh -i -c "$1" 2>&1
+}
+sortie="$(zsh_de 'print -r -- "zsh $ZSH_VERSION, thème $ZSH_THEME"')" || echec "zsh interactif sort en erreur : $sortie"
+printf '%s\n' "$sortie"
+! grep -qiE "error|erreur|not found|introuvable|no such" <<<"$sortie" || echec "message d'erreur au démarrage de zsh"
+zsh_de 'true' >/dev/null || echec "zsh -i -c true ne rend pas 0"
+ok "zsh démarre sans erreur et rend 0"
+
+verifier_zsh() {
+    local attendu="$1" commande="$2" lu
+    lu="$(zsh_de "$commande" | tail -n 1)"
+    [[ "$lu" == "$attendu" ]] || echec "$commande : « $lu » au lieu de « $attendu »"
+    ok "$commande"
+}
+verifier_zsh disabled "zstyle -s ':omz:update' mode m; print -r -- \$m"
+verifier_zsh "1 1" 'print -r -- ${+functions[_zsh_highlight]} ${+functions[_zsh_autosuggest_start]}'
+lu="$(zsh_de 'print -r -- ${aliases[ls]%% *}' | tail -n 1)"
+[[ "$lu" == eza || "$lu" == exa ]] || echec "alias ls : « $lu »"
+ok "ls passe par $lu"
+lu="$(zsh_de 'print -r -- ${${aliases[cat]%% *}:t}' | tail -n 1)"
+[[ "$lu" == bat* ]] || echec "alias cat : « $lu »"
+ok "cat passe par $lu"
+verifier_zsh 1 'print -r -- ${+widgets[fzf-history-widget]}'
+verifier_zsh 1 'print -r -- $(( ${+functions[z]} || ${+aliases[z]} ))'
+verifier_zsh vim 'print -r -- $EDITOR'
+lu="$(ZSH_ENV=TERMINAL_SANS_ALIAS=1 zsh_de 'print -r -- ${aliases[ls]%% *} ${+aliases[cat]}' | tail -n 1)"
+[[ "$lu" == "ls 0" ]] || echec "TERMINAL_SANS_ALIAS=1 : « $lu »"
+ok "TERMINAL_SANS_ALIAS=1 garde ls et cat d'origine"
+
+/etc/update-motd.d/05-avalon >/dev/null || echec "MOTD"
+ok "MOTD"
+runuser -u "$compte" -- vim -N -es -c 'qa!' </dev/null || echec "vim refuse le .vimrc"
+ok "vim lit le .vimrc"
+tmux -L verif -f "$maison/.tmux.conf" new-session -d \; kill-server || echec "tmux refuse sa configuration"
+ok "tmux lit sa configuration"
