@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  shellcheck:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: shellcheck --version && shellcheck -x terminal.sh
+
+  installation:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "debian:13", "ubuntu:22.04", "ubuntu:24.04"]
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compte d'essai
+        run: useradd -m -s /bin/bash demo
+      - name: Première installation
+        run: ./terminal.sh --utilisateur demo
+      - name: Vérifications
+        run: |
+          set -eu
+          test "$(getent passwd demo | cut -d: -f7)" = "$(command -v zsh)"
+          test "$(stat -c %U /home/demo/.zshrc /home/demo/.tmux.conf /home/demo/.oh-my-zsh | sort -u)" = demo
+          cmp config/zshrc /home/demo/.zshrc
+          cmp config/tmux.conf /home/demo/.tmux.conf
+          for p in zsh-autosuggestions zsh-syntax-highlighting zsh-completions; do
+            test -d "/home/demo/.oh-my-zsh/custom/plugins/$p/.git"
+          done
+          runuser -u demo -- env TERMINAL_SANS_TMUX=1 HOME=/home/demo zsh -i -c 'print -r -- "zsh $ZSH_VERSION, thème $ZSH_THEME"' 2>&1 | tee sortie.txt
+          ! grep -iE "error|erreur|not found|introuvable" sortie.txt
+          tmux -L essai -f /home/demo/.tmux.conf new-session -d \; show -g status-style \; kill-server
+      - name: Seconde installation (idempotente)
+        run: |
+          ./terminal.sh --utilisateur demo 2>&1 | tee seconde.txt
+          ! ls -a /home/demo | grep -q avant-terminal
+          grep -q "déjà à jour" seconde.txt

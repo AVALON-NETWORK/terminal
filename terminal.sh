@@ -1,154 +1,162 @@
-#!/bin/bash
-
+#!/usr/bin/env bash
 # -----------------------------------------------------------------------------
-# Script d'installation du terminal
+# terminal.sh : installe un terminal zsh + Oh My Zsh + tmux prêt à l'emploi
+# sur Debian et Ubuntu, pour l'utilisateur choisi.
 #
-# Auteur: Adrien CROS (AVALON NETWORK)
-# Version: 1.0
+# Usage : sudo ./terminal.sh [options]
+#   -u, --utilisateur NOM  compte à configurer (défaut : celui qui a lancé sudo)
+#       --maj              met aussi le système à jour (apt-get upgrade)
+#       --garder-shell     ne change pas le shell de connexion
+#   -h, --aide             affiche cette aide
 #
-# Utilisation: ./terminal-didi.sh
+# Le script est idempotent : le relancer met les fichiers à jour et sauvegarde
+# ceux qu'il remplace (suffixe .avant-terminal.<date>).
 # -----------------------------------------------------------------------------
+set -euo pipefail
 
-set -e
+# Versions épinglées (commits vérifiés à la récupération).
+readonly OMZ_DEPOT="https://github.com/ohmyzsh/ohmyzsh.git"
+readonly OMZ_COMMIT="00c141115932577ef6b619e18e9238bf3ffdb283"
+readonly PLUGINS=(
+    "zsh-autosuggestions https://github.com/zsh-users/zsh-autosuggestions.git e52ee8ca55bcc56a17c828767a3f98f22a68d4eb"
+    "zsh-syntax-highlighting https://github.com/zsh-users/zsh-syntax-highlighting.git db085e4661f6aafd24e5acb5b2e17e4dd5dddf3e"
+    "zsh-completions https://github.com/zsh-users/zsh-completions.git 28c5bdcaf81bb89e56d0df8267d822c3b8aed9e0"
+)
 
-# Fonction pour logger les messages avec un timestamp
-log() {
-    echo "$(date "+%Y-%m-%d %H:%M:%S") [$(basename $0)] $@" | tee -a my_log_file.log
+RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly RACINE
+DATE_SAUVEGARDE="$(date +%Y%m%d-%H%M%S)"
+readonly DATE_SAUVEGARDE
+
+utilisateur="${SUDO_USER:-root}"
+mise_a_jour=0
+changer_shell=1
+
+journal() { printf '%s [terminal] %s\n' "$(date '+%H:%M:%S')" "$*" >&2; }
+erreur() { journal "erreur : $*"; exit 1; }
+
+aide() { sed -n '3,/^# ---/{/^# ---/d;s/^# \{0,1\}//;p}' "$0"; }
+
+lire_options() {
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            -u | --utilisateur)
+                [[ $# -ge 2 ]] || erreur "$1 attend un nom de compte"
+                utilisateur="$2"
+                shift 2
+                ;;
+            --maj) mise_a_jour=1; shift ;;
+            --garder-shell) changer_shell=0; shift ;;
+            -h | --aide) aide; exit 0 ;;
+            *) erreur "option inconnue : $1 (voir --aide)" ;;
+        esac
+    done
 }
 
-# Vérifie si le script est exécuté en tant que root
-check_root() {
-    if [[ $EUID -ne 0 ]]; then
-        log "Ce script doit être exécuté en tant que root."
-        exit 1
+verifier_systeme() {
+    [[ $EUID -eq 0 ]] || erreur "à lancer avec sudo ou en root"
+    [[ -r /etc/os-release ]] || erreur "/etc/os-release introuvable"
+    # shellcheck source=/dev/null
+    . /etc/os-release
+    case " ${ID:-} ${ID_LIKE:-} " in
+        *" debian "* | *" ubuntu "*) ;;
+        *) erreur "distribution non prise en charge (${ID:-inconnue}) : Debian ou Ubuntu seulement" ;;
+    esac
+    getent passwd "$utilisateur" >/dev/null || erreur "compte inconnu : $utilisateur"
+}
+
+installer_paquets() {
+    export DEBIAN_FRONTEND=noninteractive
+    journal "mise à jour de la liste des paquets"
+    apt-get update -qq
+    if [[ $mise_a_jour -eq 1 ]]; then
+        journal "mise à jour du système"
+        apt-get upgrade -y -qq
     fi
+    journal "installation de zsh, tmux et git"
+    apt-get install -y -qq --no-install-recommends zsh tmux git ca-certificates >/dev/null
 }
 
-# Vérifie si une commande est disponible sur le système
-check_command() {
-    command -v $1 >/dev/null 2>&1 || { log "La commande $1 est requise, mais elle n'est pas installée.  Aborting." >&2; exit 1; }
-}
-
-# Vérifie si le script est exécuté sur une distribution basée sur Debian
-check_debian_based() {
-    if ! grep -q "Debian\|Ubuntu" /etc/issue; then
-        log "Ce script ne fonctionne que sur les distributions basées sur Debian (Debian, Ubuntu, etc.)."
-        exit 1
-    fi
-}
-
-# Met à jour le système d'exploitation
-update_system() {
-    log "-----------------------------------------"
-    log "Mise à jour du système d'exploitation" 
-    log "-----------------------------------------"
-    apt update && apt upgrade -y
-}
-
-# Installe les dépendances nécessaires
-install_dependencies() {
-    log "-----------------------------------------"
-    log "Installation des dépendances nécessaires" 
-    log "-----------------------------------------"
-    apt install zsh tmux curl git -y
-}
-
-# Installe Oh My Zsh
-install_oh_my_zsh() {
-    log "-----------------------------------------"
-    log "Installation d'Oh My ZSH" 
-    log "-----------------------------------------"
-    export RUNZSH="no"
-    sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" "" --unattended
-}
-
-# Installe un plugin Oh My Zsh
-install_plugin() {
-    repo_url=$1
-    plugin_dir=$2
-
-    if [ ! -d "$plugin_dir" ]; then
-        log "Installation du plugin $(basename $plugin_dir)"
-        git clone $repo_url $plugin_dir
+# en_tant_que COMMANDE... : lance une commande sous le compte configuré.
+en_tant_que() {
+    if [[ "$utilisateur" == root ]]; then
+        "$@"
     else
-        log "Le plugin $(basename $plugin_dir) est déjà installé"
+        runuser -u "$utilisateur" -- "$@"
     fi
 }
 
-# Ajoute un plugin à .zshrc s'il n'est pas déjà activé
-add_plugin_to_zshrc() {
-    plugin_name=$1
-
-    if ! grep -q "$plugin_name" ~/.zshrc; then
-        log "Ajout du plugin $plugin_name à .zshrc"
-        sed -i.bak "s/plugins=(/plugins=($plugin_name /" ~/.zshrc
-    else
-        log "Le plugin $plugin_name est déjà activé dans .zshrc"
+# recuperer DEPOT COMMIT DOSSIER : copie exacte d'un commit, ni plus ni moins.
+recuperer() {
+    local depot="$1" commit="$2" dossier="$3"
+    if [[ -d "$dossier/.git" ]] \
+        && [[ "$(en_tant_que git -C "$dossier" rev-parse HEAD 2>/dev/null)" == "$commit" ]]; then
+        journal "$(basename "$dossier") déjà à jour"
+        return
     fi
-}
-
-# Sauvegarde les fichiers de configuration existants
-backup_existing_config() {
-    file_path=$1
-    backup_path="${file_path}.bak"
-    
-    if [ -f "$file_path" ]; then
-        log "Sauvegarde du fichier de configuration existant : $file_path"
-        cp "$file_path" "$backup_path"
+    journal "récupération de $(basename "$dossier") (${commit:0:12})"
+    if [[ -e "$dossier" ]]; then
+        mv "$dossier" "$dossier.avant-terminal.$DATE_SAUVEGARDE"
     fi
+    en_tant_que git init -q "$dossier"
+    en_tant_que git -C "$dossier" fetch -q --depth 1 "$depot" "$commit"
+    en_tant_que git -C "$dossier" -c advice.detachedHead=false checkout -q FETCH_HEAD
+    [[ "$(en_tant_que git -C "$dossier" rev-parse HEAD)" == "$commit" ]] \
+        || erreur "commit inattendu pour $depot"
 }
 
-# Copie les fichiers de configuration
-copy_config_files() {
-    log "-----------------------------------------"
-    log "Copie des fichiers de configuration" 
-    log "-----------------------------------------"
-    backup_existing_config ~/.tmux.conf
-    backup_existing_config ~/.zshrc
-    cp $tmux_config_path ~/.tmux.conf
-    cp $zsh_config_path ~/.zshrc
+installer_oh_my_zsh() {
+    local maison="$1"
+    recuperer "$OMZ_DEPOT" "$OMZ_COMMIT" "$maison/.oh-my-zsh"
+    local ligne nom depot commit
+    for ligne in "${PLUGINS[@]}"; do
+        read -r nom depot commit <<<"$ligne"
+        recuperer "$depot" "$commit" "$maison/.oh-my-zsh/custom/plugins/$nom"
+    done
 }
 
-# Change le shell par défaut en Zsh
-change_default_shell() {
-    log "-----------------------------------------"
-    log "Changement du shell par défaut en Zsh" 
-    log "-----------------------------------------"
-    user=$(whoami)
-    chsh -s $(which zsh) $user
+# poser SOURCE CIBLE : installe un fichier de configuration, en sauvegardant
+# l'ancien s'il diffère.
+poser() {
+    local source="$1" cible="$2"
+    if [[ -f "$cible" ]] && cmp -s "$source" "$cible"; then
+        journal "$(basename "$cible") déjà à jour"
+        return
+    fi
+    if [[ -e "$cible" ]]; then
+        journal "sauvegarde de $cible"
+        mv "$cible" "$cible.avant-terminal.$DATE_SAUVEGARDE"
+    fi
+    install -m 0644 -o "$utilisateur" -g "$(id -gn "$utilisateur")" "$source" "$cible"
+    journal "$(basename "$cible") installé"
 }
 
-# Termine l'installation
-finish_installation() {
-    log "-----------------------------------------"
-    log "Toutes les installations sont terminées" 
-    log "-----------------------------------------"
+changer_shell_de_connexion() {
+    local zsh
+    zsh="$(command -v zsh)"
+    if [[ "$(getent passwd "$utilisateur" | cut -d: -f7)" == "$zsh" ]]; then
+        journal "zsh est déjà le shell de $utilisateur"
+        return
+    fi
+    chsh -s "$zsh" "$utilisateur"
+    journal "shell de $utilisateur : $zsh"
 }
 
-tmux_config_path="config/.tmux.conf"
-zsh_config_path="config/.zshrc"
-autosuggestions_url="https://github.com/zsh-users/zsh-autosuggestions"
-syntax_highlighting_url="https://github.com/zsh-users/zsh-syntax-highlighting.git"
-completions_url="https://github.com/zsh-users/zsh-completions"
+main() {
+    lire_options "$@"
+    verifier_systeme
+    local maison
+    maison="$(getent passwd "$utilisateur" | cut -d: -f6)"
+    [[ -d "$maison" ]] || erreur "dossier personnel absent : $maison"
 
-check_root
-check_command git
-check_command curl
-check_debian_based
+    installer_paquets
+    installer_oh_my_zsh "$maison"
+    poser "$RACINE/config/zshrc" "$maison/.zshrc"
+    poser "$RACINE/config/tmux.conf" "$maison/.tmux.conf"
+    if [[ $changer_shell -eq 1 ]]; then
+        changer_shell_de_connexion
+    fi
+    journal "terminé pour $utilisateur : ouvre une nouvelle session"
+}
 
-update_system
-install_dependencies
-install_oh_my_zsh
-
-zsh_custom=${ZSH_CUSTOM:-~/.oh-my-zsh/custom}
-install_plugin "$autosuggestions_url" "$zsh_custom/plugins/zsh-autosuggestions"
-install_plugin "$syntax_highlighting_url" "$zsh_custom/plugins/zsh-syntax-highlighting"
-install_plugin "$completions_url" "$zsh_custom/plugins/zsh-completions"
-
-add_plugin_to_zshrc "zsh-autosuggestions"
-add_plugin_to_zshrc "zsh-syntax-highlighting"
-add_plugin_to_zshrc "zsh-completions"
-
-copy_config_files
-change_default_shell
-finish_installation
+main "$@"

@@ -1,0 +1,29 @@
+# ~/.zshrc installé par terminal.sh (AVALON NETWORK)
+
+export ZSH="$HOME/.oh-my-zsh"
+
+ZSH_THEME="obraun"
+ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE="fg=#ff00ff,bg=cyan,bold,underline"
+ZSH_AUTOSUGGEST_STRATEGY=(history completion)
+
+plugins=(
+    git
+    tmux
+    zsh-autosuggestions
+    zsh-syntax-highlighting
+    zsh-completions
+)
+
+# zsh-completions doit être dans fpath avant compinit (lancé par Oh My Zsh).
+fpath+=("${ZSH_CUSTOM:-$ZSH/custom}/plugins/zsh-completions/src")
+
+source "$ZSH/oh-my-zsh.sh"
+
+# Session tmux automatique, une par utilisateur, seulement en interactif et
+# hors de tmux. TERMINAL_SANS_TMUX=1 la désactive.
+if [[ -o interactive && -z "${TMUX:-}" && -z "${TERMINAL_SANS_TMUX:-}" ]] && command -v tmux >/dev/null; then
+    tmux new-session -A -s "${USER:-session}"
+fi
+
+# Message du jour, s'il existe.
+[[ -r /etc/motd ]] && cat /etc/motd
