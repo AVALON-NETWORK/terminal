@@ -9,6 +9,13 @@
   français. Aucune ligne ne dépasse 79 colonnes : une valeur trop longue est
   coupée, les adresses qui ne tiennent pas sont omises.
 
+### Corrigé
+- Après une mise à jour, `--desinstaller` restaure l'état d'origine des
+  fichiers posés par le script (MOTD, `.zshrc`, Oh My Zsh), et non leur
+  version précédente.
+- `--desinstaller` ne garde plus de `.oh-my-zsh.apres-terminal.*` sans ajout
+  personnel.
+
 ## [2.2.1] - 2026-12-19
 
 ### Corrigé

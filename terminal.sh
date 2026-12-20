@@ -309,11 +309,23 @@ recuperer() {
     if [[ -d "$dossier/.git" ]] \
         && [[ "$(en_tant_que git -C "$dossier" rev-parse HEAD 2>/dev/null)" == "$commit" ]]; then
         journal "$nom déjà à jour"
+        dossier_pose "$dossier" && noter_empreinte dossier "$dossier"
         return
     fi
     journal "récupération de $nom (${commit:0:12})"
     if [[ -e "$dossier" ]]; then
-        mv "$dossier" "$dossier.avant-terminal.$DATE_SAUVEGARDE"
+        if dossier_pose "$dossier"; then
+            # Une version précédente posée par ce script : remplacée, sauf si
+            # l'utilisateur y a ajouté des choses (gardées de côté).
+            if ajouts_personnels "$dossier"; then
+                mv "$dossier" "$dossier.apres-terminal.$DATE_SAUVEGARDE"
+                journal "$nom contient des ajouts personnels : gardé en $(basename "$dossier").apres-terminal.$DATE_SAUVEGARDE"
+            else
+                rm -rf -- "$dossier"
+            fi
+        else
+            mv "$dossier" "$dossier.avant-terminal.$DATE_SAUVEGARDE"
+        fi
     fi
     if [[ -n "$hors_ligne" ]]; then
         local archive="$hors_ligne/sources/$nom.tar"
@@ -325,6 +337,15 @@ recuperer() {
     fi
     [[ "$(en_tant_que git -C "$dossier" rev-parse HEAD)" == "$commit" ]] \
         || erreur "commit inattendu pour $nom"
+    noter_empreinte dossier "$dossier"
+}
+
+# dossier_pose DOSSIER : vrai si ce script l'a posé (noté dans les empreintes,
+# ou, avant les empreintes, dossier git d'un compte déjà installé).
+dossier_pose() {
+    [[ "$(empreinte_notee "$1")" == dossier ]] && return 0
+    [[ -z "$(empreinte_notee "$1")" && -d "$1/.git" \
+        && -f "$(dossier_etat "$(getent passwd "$utilisateur" | cut -d: -f6)")/shell-avant" ]]
 }
 
 installer_oh_my_zsh() {
@@ -337,19 +358,50 @@ installer_oh_my_zsh() {
     done
 }
 
-# poser SOURCE CIBLE [MODE PROPRIETAIRE] : installe un fichier, en sauvegardant
-# l'ancien s'il diffère.
+# Empreintes des fichiers posés, pour reconnaître les siens à la mise à jour
+# suivante : seul le fichier d'avant la première installation est sauvegardé,
+# et --desinstaller le restaure, pas une ancienne version de ce script.
+readonly EMPREINTES="/var/lib/terminal/empreintes"
+
+empreinte() { sha256sum "$1" | cut -d' ' -f1; }
+empreinte_notee() { [[ -f "$EMPREINTES" ]] && awk -v c="$1" '$2 == c { e = $1 } END { print e }' "$EMPREINTES"; }
+noter_empreinte() {
+    mkdir -p "$(dirname "$EMPREINTES")"
+    oublier_empreinte "$2"
+    printf '%s %s\n' "$1" "$2" >>"$EMPREINTES"
+}
+oublier_empreinte() {
+    [[ -f "$EMPREINTES" ]] || return 0
+    awk -v c="$1" '$2 != c' "$EMPREINTES" >"$EMPREINTES.tmp" && mv "$EMPREINTES.tmp" "$EMPREINTES"
+}
+
+# poser SOURCE CIBLE [MODE PROPRIETAIRE] : installe un fichier. Un fichier
+# d'origine est sauvegardé (.avant-terminal) ; une version posée par ce script
+# est remplacée, ou mise de côté (.apres-terminal) si elle a été modifiée.
 poser() {
-    local source="$1" cible="$2" mode="${3:-0644}" proprietaire="${4:-$utilisateur}"
+    local source="$1" cible="$2" mode="${3:-0644}" proprietaire="${4:-$utilisateur}" notee
     if [[ -f "$cible" ]] && cmp -s "$source" "$cible"; then
+        noter_empreinte "$(empreinte "$cible")" "$cible"
         journal "$(basename "$cible") déjà à jour"
         return
     fi
     if [[ -e "$cible" ]]; then
-        journal "sauvegarde de $cible"
-        mv "$cible" "$cible.avant-terminal.$DATE_SAUVEGARDE"
+        notee="$(empreinte_notee "$cible")"
+        if [[ -n "$notee" && -f "$cible" && "$notee" == "$(empreinte "$cible")" ]]; then
+            journal "$(basename "$cible") : version précédente remplacée"
+        elif [[ -z "$notee" && -f "$cible" ]] && head -n 3 "$cible" | grep -q "par terminal.sh"; then
+            # Posé par une version d'avant les empreintes (2.2.1 et avant).
+            journal "$(basename "$cible") : version précédente remplacée"
+        elif [[ -n "$notee" ]]; then
+            mv "$cible" "$cible.apres-terminal.$DATE_SAUVEGARDE"
+            journal "$(basename "$cible") modifié depuis l'installation : gardé en $(basename "$cible").apres-terminal.$DATE_SAUVEGARDE"
+        else
+            journal "sauvegarde de $cible"
+            mv "$cible" "$cible.avant-terminal.$DATE_SAUVEGARDE"
+        fi
     fi
     install -m "$mode" -o "$proprietaire" -g "$(id -gn "$proprietaire")" "$source" "$cible"
+    noter_empreinte "$(empreinte "$cible")" "$cible"
     journal "$(basename "$cible") installé"
 }
 
@@ -477,6 +529,7 @@ restaurer() {
     elif [[ -e "$cible" ]]; then
         rm -rf -- "$cible"
     fi
+    oublier_empreinte "$cible"
     if [[ -n "$sauvegarde" ]]; then
         mv -- "$sauvegarde" "$cible"
         journal "$(basename "$cible") restauré depuis $(basename "$sauvegarde")"
@@ -492,7 +545,7 @@ ajouts_personnels() {
     [[ -d "$custom" ]] || return 1
     while IFS= read -r chemin; do
         case "$chemin" in
-            example.zsh | plugins/example | plugins/example/* | themes/example.zsh-theme) ;;
+            example.zsh | plugins | themes | plugins/example | plugins/example/* | themes/example.zsh-theme) ;;
             plugins/zsh-autosuggestions* | plugins/zsh-syntax-highlighting* | plugins/zsh-completions*) ;;
             *) return 0 ;;
         esac
@@ -533,6 +586,16 @@ desinstaller() {
         [[ -z "$sauvegarde" ]] || mv -- "$sauvegarde" "$maison/.oh-my-zsh"
     else
         restaurer "$maison/.oh-my-zsh"
+    fi
+    if [[ -f "$EMPREINTES" ]]; then
+        # Tout ce qui était posé dans le dossier du compte (Oh My Zsh, ses
+        # extensions, mini.nvim).
+        awk -v d="$maison" 'index($2, d "/") != 1' "$EMPREINTES" >"$EMPREINTES.tmp" \
+            && mv "$EMPREINTES.tmp" "$EMPREINTES"
+    fi
+    if [[ -f "$EMPREINTES" && ! -s "$EMPREINTES" ]]; then
+        rm -f -- "$EMPREINTES"
+        rmdir "$(dirname "$EMPREINTES")" 2>/dev/null || true
     fi
     rm -rf -- "$etat" "$maison/.local/share/terminal"
     journal "désinstallé pour $utilisateur (les paquets restent installés)"

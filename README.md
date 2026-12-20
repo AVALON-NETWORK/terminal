@@ -102,8 +102,10 @@ git pull && sudo ./terminal.sh      # passe aux versions épinglées suivantes
 sudo ./terminal.sh --desinstaller   # rend le shell et les fichiers d'origine
 ```
 
-Le script est idempotent : relancé, il ne refait que ce qui manque et
-sauvegarde tout fichier qu'il remplace (`.avant-terminal.<date>`). Oh My Zsh ne
+Relancé, le script ne refait que ce qui manque. Les fichiers d'avant la
+première installation sont sauvegardés (`.avant-terminal.<date>`) ; ceux qu'il
+a posés sont reconnus par leurs empreintes (`/var/lib/terminal`) et remplacés
+à la mise à jour. Oh My Zsh ne
 se met pas à jour seul : il quitterait le commit vérifié. La désinstallation
 restaure les sauvegardes et le shell d'origine, retire le MOTD, et garde de côté
 tout fichier modifié depuis (`.apres-terminal.<date>`), jamais effacé. Les
