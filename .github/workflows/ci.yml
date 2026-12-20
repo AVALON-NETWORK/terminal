@@ -84,9 +84,8 @@ jobs:
       - name: Mise à jour depuis la 2.2.1, puis désinstallation
         run: |
           set -eu
-          git config --global --add safe.directory "$PWD"
-          git fetch -q --depth 1 origin tag v2.2.1
-          mkdir /ancienne && git archive v2.2.1 | tar -x -C /ancienne
+          # Le dossier de travail n'est pas un dépôt git dans ces conteneurs.
+          git clone -q --depth 1 --branch v2.2.1 https://github.com/AVALON-NETWORK/terminal.git /ancienne
           useradd -m -s /bin/bash maj
           echo "# zshrc d'origine" > /home/maj/.zshrc
           chown maj:maj /home/maj/.zshrc
