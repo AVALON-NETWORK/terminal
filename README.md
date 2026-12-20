@@ -17,7 +17,7 @@ CachyOS, installé en une commande, en ligne ou sans réseau. · [English below]
 | git | **delta** : diffs lisibles avec coloration syntaxique |
 | Édition | **Neovim** et mini.nvim (Debian 13, Ubuntu 24.04, Arch, CachyOS) : explorateur, recherche floue, git dans la marge, complétion, aide des raccourcis ; **vim** et son `.vimrc` partout |
 | Sessions | **tmux** (souris, couleurs 24 bits), une session par utilisateur ouverte d'office |
-| Accueil | MOTD AVALON NETWORK : logo, état du système et jauges mémoire et disque (80 colonnes), à la connexion et dans chaque nouvelle session de terminal |
+| Accueil | MOTD AVALON NETWORK : logo, état du système et jauges mémoire et disque (79 colonnes au plus), à la connexion et dans chaque nouvelle session de terminal |
 
 ### Neovim
 

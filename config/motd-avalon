@@ -38,6 +38,13 @@ jauge() {
     printf "${couleur}%s${gris}%s${fin}" "$trait" "$reste"
 }
 
+# Place d'une valeur : 79 colonnes (une de marge pour les consoles qui
+# passent à la ligne à la 80e) moins le logo (31) et le libellé (11).
+LARGEUR=37
+# Coupe une valeur trop longue, avec « … ». awk compte les octets : une valeur
+# accentuée est coupée un peu plus tôt, jamais trop tard.
+ajuste() { printf '%s\n' "$1" | awk -v m="$LARGEUR" '{ if (length($0) > m) print substr($0, 1, m - 1) "…"; else print }'; }
+
 # shellcheck disable=SC1091
 systeme=$(. /etc/os-release 2>/dev/null && printf '%s' "${PRETTY_NAME:-Linux}")
 # `hostname` n'est pas installé partout (Arch) : le noyau connaît le nom.
@@ -48,6 +55,11 @@ jours=$((secondes / 86400)); heures=$((secondes % 86400 / 3600)); minutes=$((sec
 if [ "$jours" -gt 0 ]; then service="$jours j $heures h $minutes min"
 elif [ "$heures" -gt 0 ]; then service="$heures h $minutes min"
 else service="$minutes min"; fi
+
+# L'architecture suit le système, ou le noyau si la ligne du système est pleine.
+architecture=$(uname -m); noyau=$(uname -r)
+if [ "${#systeme}" -le $((LARGEUR - ${#architecture} - 4)) ]; then systeme="$systeme · $architecture"
+elif [ "${#noyau}" -le $((LARGEUR - ${#architecture} - 4)) ]; then noyau="$noyau · $architecture"; fi
 
 charge="$(cut -d' ' -f1-3 /proc/loadavg) · $(nproc) processeurs"
 
@@ -62,9 +74,11 @@ $(df -Pk / | awk 'NR == 2 {print $2, $3}')
 FIN
 disque="$(jauge $((utilise * 100 / total))) ${valeur}$(taille "$utilise") / $(taille "$total")${fin}"
 
-# Trois adresses au plus : la ligne tient dans 80 colonnes.
+# Les adresses qui tiennent sur la ligne, dans l'ordre (IPv4 d'abord chez
+# `hostname -I`).
 adresses=$(hostname -I 2>/dev/null || ip -4 -o addr show scope global 2>/dev/null | awk '{sub("/.*", "", $4); printf "%s ", $4}')
-adresses=$(printf '%s' "$adresses" | tr -s ' ' '\n' | sed '/^$/d' | head -n 3 | tr '\n' ' ' | sed 's/ $//')
+adresses=$(printf '%s\n' "$adresses" | awk -v m="$LARGEUR" '{ for (i = 1; i <= NF; i++) {
+    l = (s == "") ? $i : s " " $i; if (length(l) <= m) s = l } } END { print s }')
 [ -n "$adresses" ] || adresses="aucune"
 sessions=$(who 2>/dev/null | wc -l)
 
@@ -72,14 +86,14 @@ sessions=$(who 2>/dev/null | wc -l)
 # Les libellés sont alignés à la main : printf compte les octets, pas les
 # lettres accentuées.
 rangee() { printf "  ${menthe}%s${fin}   %b\n" "$1" "$2"; }
-ligne() { printf '%s' "${etiquette}$1${fin} ${valeur}$2${fin}"; }
+ligne() { printf '%s' "${etiquette}$1${fin} ${valeur}$(ajuste "$2")${fin}"; }
 
 printf '\n'
 rangee '▀████████████████████████▀' "${gras}${menthe}AVALON NETWORK${fin}"
 rangee '  ██                  ██  ' "${gris}─────────────────────────────────────────────${fin}"
 rangee '   ██▄              ▄██   ' "$(ligne "Hôte      " "$hote")"
-rangee '    ▀█▄     ▄▄▄▄▄▀▀██▀    ' "$(ligne "Système   " "$systeme · $(uname -m)")"
-rangee '     ▀██▀▀▀▀     ▄▄█▀     ' "$(ligne "Noyau     " "$(uname -r)")"
+rangee '    ▀█▄     ▄▄▄▄▄▀▀██▀    ' "$(ligne "Système   " "$systeme")"
+rangee '     ▀██▀▀▀▀     ▄▄█▀     ' "$(ligne "Noyau     " "$noyau")"
 rangee '      ▀██▄▄▄▀▀▀▀▀██▀      ' "$(ligne "En service" "$service")"
 rangee '        ██      ██        ' "$(ligne "Charge    " "$charge")"
 rangee '         ██▄  ▄██         ' "$(ligne "Mémoire   " "")$memoire"

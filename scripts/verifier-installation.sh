@@ -81,6 +81,12 @@ else
     grep -q "AVALON NETWORK" <<<"$lu" || echec "le MOTD ne s'affiche pas à la connexion"
     ok "MOTD (profile.d, affiché à la connexion)"
 fi
+for m in /etc/update-motd.d/05-avalon /usr/local/bin/avalon-motd; do
+    [[ -x "$m" ]] || continue
+    largeur="$(AVALON_MOTD_SANS_COULEUR=1 "$m" | LC_ALL=C.UTF-8 wc -L)"
+    (( largeur <= 79 )) || echec "MOTD de $largeur colonnes (79 au plus)"
+    ok "MOTD de $largeur colonnes"
+done
 runuser -u "$compte" -- vim -N -es -c 'qa!' </dev/null || echec "vim refuse le .vimrc"
 ok "vim lit le .vimrc"
 tmux -L verif -f "$maison/.tmux.conf" new-session -d \; kill-server || echec "tmux refuse sa configuration"

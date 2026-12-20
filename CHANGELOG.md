@@ -4,9 +4,10 @@
 
 ### Modifié
 - Nouveau MOTD : le logo AVALON NETWORK (triangle et vagues) à gauche,
-  l'état du système à droite, en menthe, sur 80 colonnes. Mémoire et disque
-  ont une jauge (jaune dès 70 %, rouge dès 90 %) ; la durée de fonctionnement
-  est en français ; trois adresses au plus.
+  l'état du système à droite, en menthe. Mémoire et disque ont une jauge
+  (jaune dès 70 %, rouge dès 90 %) ; la durée de fonctionnement est en
+  français. Aucune ligne ne dépasse 79 colonnes : une valeur trop longue est
+  coupée, les adresses qui ne tiennent pas sont omises.
 
 ## [2.2.1] - 2026-12-19
 
