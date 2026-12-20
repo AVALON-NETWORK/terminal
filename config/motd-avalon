@@ -3,45 +3,87 @@
 # (Debian, Ubuntu : pam_motd l'affiche) ou /usr/local/bin/avalon-motd (Arch,
 # CachyOS : /etc/profile.d le lance). La commande `motd` le réaffiche.
 # AVALON_MOTD_SANS_COULEUR=1 le rend en noir et blanc.
+#
+# Le logo à gauche (triangle et vagues, en demi-blocs), l'état du système à
+# droite : 80 colonnes en tout.
 
 if [ -n "${AVALON_MOTD_SANS_COULEUR:-}" ]; then
-    c1=''; c2=''; c3=''; c4=''; c5=''; gras=''; doux=''; fin=''
+    menthe=''; etiquette=''; valeur=''; gris=''; gras=''; fin=''
+    jauge_ok=''; jauge_haute=''; jauge_pleine=''
 else
-    c1='\033[38;5;51m'; c2='\033[38;5;45m'; c3='\033[38;5;39m'
-    c4='\033[38;5;33m'; c5='\033[38;5;27m'
-    gras='\033[1m'; doux='\033[38;5;245m'; fin='\033[0m'
+    menthe='\033[38;5;85m'; etiquette='\033[38;5;79m'; valeur='\033[38;5;252m'
+    gris='\033[38;5;242m'; gras='\033[1m'; fin='\033[0m'
+    jauge_ok='\033[38;5;85m'; jauge_haute='\033[38;5;221m'; jauge_pleine='\033[38;5;203m'
 fi
 
-printf '\n'
-printf "${c1}%s${fin}\n" '      _     __     __     _      _        ___    _   _ '
-printf "${c2}%s${fin}\n" '     / \    \ \   / /    / \    | |      / _ \  | \ | |'
-printf "${c3}%s${fin}\n" '    / _ \    \ \ / /    / _ \   | |     | | | | |  \| |'
-printf "${c4}%s${fin}\n" '   / ___ \    \ V /    / ___ \  | |___  | |_| | | |\  |'
-printf "${c5}%s${fin}\n" '  /_/   \_\    \_/    /_/   \_\ |_____|  \___/  |_| \_|'
-printf "${doux}%s${fin}\n\n" '                                          N E T W O R K'
+# Un nombre de Kio en Gio (une décimale, virgule française), ou en Mio sous
+# 1 Gio.
+taille() { awk -v k="$1" 'BEGIN { if (k < 1048576) { printf "%d Mio", k / 1024; exit }
+    s = sprintf("%.1f Gio", k / 1048576); sub(/\./, ",", s); print s }'; }
 
-# Libellés alignés à la main : printf compte les octets, pas les lettres
-# accentuées.
-ligne() { printf "  ${gras}%s${fin}  %s\n" "$1" "$2"; }
+# Jauge de 14 traits, colorée selon le taux : vert, puis jaune dès 70 %,
+# rouge dès 90 %.
+jauge() {
+    taux=$1
+    pleins=$(( (taux * 14 + 50) / 100 ))
+    [ "$pleins" -le 14 ] || pleins=14
+    if [ "$taux" -ge 90 ]; then couleur=$jauge_pleine
+    elif [ "$taux" -ge 70 ]; then couleur=$jauge_haute
+    else couleur=$jauge_ok; fi
+    i=0; trait=''; reste=''
+    while [ "$i" -lt 14 ]; do
+        if [ "$i" -lt "$pleins" ]; then trait="$trait━"; else reste="$reste━"; fi
+        i=$((i + 1))
+    done
+    printf "${couleur}%s${gris}%s${fin}" "$trait" "$reste"
+}
 
 # shellcheck disable=SC1091
 systeme=$(. /etc/os-release 2>/dev/null && printf '%s' "${PRETTY_NAME:-Linux}")
 # `hostname` n'est pas installé partout (Arch) : le noyau connaît le nom.
 hote=$(hostname -f 2>/dev/null || cat /proc/sys/kernel/hostname)
-ligne "Hôte        " "$hote"
-ligne "Système     " "$systeme ($(uname -m))"
-ligne "Noyau       " "$(uname -r)"
-if command -v uptime >/dev/null 2>&1; then
-    ligne "En service  " "$(uptime -p 2>/dev/null | sed 's/^up //')"
-fi
-ligne "Charge      " "$(cut -d' ' -f1-3 /proc/loadavg) ($(nproc) processeurs)"
-if command -v free >/dev/null 2>&1; then
-    ligne "Mémoire     " "$(free -m | awk '/^Mem:/ {printf "%d / %d Mio (%d %%)", $3, $2, $3 * 100 / $2}')"
-fi
-ligne "Disque /    " "$(df -h / | awk 'NR == 2 {printf "%s / %s (%s)", $3, $2, $5}')"
+
+secondes=$(cut -d. -f1 /proc/uptime)
+jours=$((secondes / 86400)); heures=$((secondes % 86400 / 3600)); minutes=$((secondes % 3600 / 60))
+if [ "$jours" -gt 0 ]; then service="$jours j $heures h $minutes min"
+elif [ "$heures" -gt 0 ]; then service="$heures h $minutes min"
+else service="$minutes min"; fi
+
+charge="$(cut -d' ' -f1-3 /proc/loadavg) · $(nproc) processeurs"
+
+# Mémoire utilisée = totale - disponible (le cache se libère au besoin).
+read -r total utilise <<FIN
+$(awk '/^MemTotal:/ {t = $2} /^MemAvailable:/ {d = $2} END {print t, t - d}' /proc/meminfo)
+FIN
+memoire="$(jauge $((utilise * 100 / total))) ${valeur}$(taille "$utilise") / $(taille "$total")${fin}"
+
+read -r total utilise <<FIN
+$(df -Pk / | awk 'NR == 2 {print $2, $3}')
+FIN
+disque="$(jauge $((utilise * 100 / total))) ${valeur}$(taille "$utilise") / $(taille "$total")${fin}"
+
+# Trois adresses au plus : la ligne tient dans 80 colonnes.
 adresses=$(hostname -I 2>/dev/null || ip -4 -o addr show scope global 2>/dev/null | awk '{sub("/.*", "", $4); printf "%s ", $4}')
-adresses=$(printf '%s' "$adresses" | tr -s ' ' | sed 's/ $//')
-[ -n "$adresses" ] && ligne "Adresses    " "$adresses"
+adresses=$(printf '%s' "$adresses" | tr -s ' ' '\n' | sed '/^$/d' | head -n 3 | tr '\n' ' ' | sed 's/ $//')
+[ -n "$adresses" ] || adresses="aucune"
 sessions=$(who 2>/dev/null | wc -l)
-ligne "Sessions    " "$sessions"
+
+# Une rangée : le logo (26 colonnes, espaces compris), puis la colonne de droite.
+# Les libellés sont alignés à la main : printf compte les octets, pas les
+# lettres accentuées.
+rangee() { printf "  ${menthe}%s${fin}   %b\n" "$1" "$2"; }
+ligne() { printf '%s' "${etiquette}$1${fin} ${valeur}$2${fin}"; }
+
+printf '\n'
+rangee '▀████████████████████████▀' "${gras}${menthe}AVALON NETWORK${fin}"
+rangee '  ██                  ██  ' "${gris}─────────────────────────────────────────────${fin}"
+rangee '   ██▄              ▄██   ' "$(ligne "Hôte      " "$hote")"
+rangee '    ▀█▄     ▄▄▄▄▄▀▀██▀    ' "$(ligne "Système   " "$systeme · $(uname -m)")"
+rangee '     ▀██▀▀▀▀     ▄▄█▀     ' "$(ligne "Noyau     " "$(uname -r)")"
+rangee '      ▀██▄▄▄▀▀▀▀▀██▀      ' "$(ligne "En service" "$service")"
+rangee '        ██      ██        ' "$(ligne "Charge    " "$charge")"
+rangee '         ██▄  ▄██         ' "$(ligne "Mémoire   " "")$memoire"
+rangee '          ▀█▄▄█▀          ' "$(ligne "Disque /  " "")$disque"
+rangee '           ▀██▀           ' "$(ligne "Adresses  " "$adresses")"
+rangee '            ▀▀            ' "$(ligne "Sessions  " "$sessions")"
 printf '\n'

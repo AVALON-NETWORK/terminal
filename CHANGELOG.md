@@ -1,5 +1,13 @@
 # Changements
 
+## [2.3.0] - 2026-12-20
+
+### Modifié
+- Nouveau MOTD : le logo AVALON NETWORK (triangle et vagues) à gauche,
+  l'état du système à droite, en menthe, sur 80 colonnes. Mémoire et disque
+  ont une jauge (jaune dès 70 %, rouge dès 90 %) ; la durée de fonctionnement
+  est en français ; trois adresses au plus.
+
 ## [2.2.1] - 2026-12-19
 
 ### Corrigé
@@ -66,6 +74,7 @@
 
 Première version.
 
+[2.3.0]: https://github.com/AVALON-NETWORK/terminal/compare/v2.2.1...v2.3.0
 [2.2.1]: https://github.com/AVALON-NETWORK/terminal/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/AVALON-NETWORK/terminal/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/AVALON-NETWORK/terminal/compare/v2.0.0...v2.1.0

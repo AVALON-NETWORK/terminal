@@ -28,7 +28,7 @@
 # -----------------------------------------------------------------------------
 set -euo pipefail
 
-readonly TERMINAL_VERSION="2.2.1"
+readonly TERMINAL_VERSION="2.3.0"
 
 # Dépendances git, épinglées à des commits vérifiés.
 readonly OMZ_DEPOT="https://github.com/ohmyzsh/ohmyzsh.git"

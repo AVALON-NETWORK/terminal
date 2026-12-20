@@ -78,7 +78,7 @@ else
     [[ -x /usr/local/bin/avalon-motd && -r /etc/profile.d/avalon-motd.sh ]] || echec "MOTD absent"
     /usr/local/bin/avalon-motd >/dev/null || echec "MOTD"
     lu="$(runuser -u "$compte" -- env HOME="$maison" TERMINAL_SANS_TMUX=1 zsh -l -i -c true 2>&1)"
-    grep -q "N E T W O R K" <<<"$lu" || echec "le MOTD ne s'affiche pas à la connexion"
+    grep -q "AVALON NETWORK" <<<"$lu" || echec "le MOTD ne s'affiche pas à la connexion"
     ok "MOTD (profile.d, affiché à la connexion)"
 fi
 runuser -u "$compte" -- vim -N -es -c 'qa!' </dev/null || echec "vim refuse le .vimrc"
@@ -88,15 +88,15 @@ ok "tmux lit sa configuration"
 
 # MOTD dans un terminal du bureau : sans tmux, à l'ouverture ; avec tmux, dans
 # la première fenêtre de la session seulement.
-zsh_de 'true' | grep -q "N E T W O R K" || echec "MOTD absent d'un terminal sans tmux"
+zsh_de 'true' | grep -q "AVALON NETWORK" || echec "MOTD absent d'un terminal sans tmux"
 ok "MOTD à l'ouverture d'un terminal sans tmux"
 tmux_de() { runuser -u "$compte" -- env HOME="$maison" TERM=xterm-256color tmux -L verif-motd "$@"; }
 tmux_de new-session -d -s essai -x 120 -y 40
 sleep 3
-tmux_de capture-pane -p -t essai:1 | grep -q "N E T W O R K" || { tmux_de kill-server; echec "MOTD absent de la première fenêtre tmux"; }
+tmux_de capture-pane -p -t essai:1 | grep -q "AVALON NETWORK" || { tmux_de kill-server; echec "MOTD absent de la première fenêtre tmux"; }
 tmux_de new-window -t essai
 sleep 3
-if tmux_de capture-pane -p -t essai:2 | grep -q "N E T W O R K"; then
+if tmux_de capture-pane -p -t essai:2 | grep -q "AVALON NETWORK"; then
     tmux_de kill-server
     echec "MOTD répété dans la seconde fenêtre tmux"
 fi
