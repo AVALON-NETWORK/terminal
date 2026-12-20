@@ -62,7 +62,7 @@ jobs:
       - name: Seconde installation (idempotente)
         run: |
           ./terminal.sh --utilisateur demo 2>&1 | tee seconde.txt
-          test "$(ls -a /home/demo | grep -c avant-terminal)" = 1
+          test "$(find /home/demo -maxdepth 1 -name '*avant-terminal*' | wc -l)" = 1
           grep -q "déjà à jour" seconde.txt
       - name: Désinstallation
         run: |
@@ -79,6 +79,28 @@ jobs:
           test ! -e /usr/local/bin/avalon-motd
           test ! -e /etc/profile.d/avalon-motd.sh
           test ! -e /home/demo/.local/state/terminal
+          test -z "$(find /home/demo -maxdepth 1 -name '.oh-my-zsh.*-terminal.*')"
+          test ! -e /var/lib/terminal
+      - name: Mise à jour depuis la 2.2.1, puis désinstallation
+        run: |
+          set -eu
+          git config --global --add safe.directory "$PWD"
+          git fetch -q --depth 1 origin tag v2.2.1
+          mkdir /ancienne && git archive v2.2.1 | tar -x -C /ancienne
+          useradd -m -s /bin/bash maj
+          echo "# zshrc d'origine" > /home/maj/.zshrc
+          chown maj:maj /home/maj/.zshrc
+          /ancienne/terminal.sh --utilisateur maj
+          ./terminal.sh --utilisateur maj
+          ./scripts/verifier-installation.sh maj
+          ./terminal.sh --utilisateur maj --desinstaller
+          test "$(cat /home/maj/.zshrc)" = "# zshrc d'origine"
+          test "$(getent passwd maj | cut -d: -f7)" = /bin/bash
+          test ! -e /etc/update-motd.d/05-avalon
+          test ! -e /usr/local/bin/avalon-motd
+          test ! -e /home/maj/.oh-my-zsh
+          test -z "$(find /home/maj /etc/update-motd.d /usr/local/bin /etc/profile.d -maxdepth 1 -name '*-terminal.*')"
+          test ! -e /var/lib/terminal
 
   hors-ligne:
     runs-on: ubuntu-24.04
