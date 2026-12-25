@@ -75,8 +75,11 @@ map('<Leader>q', '<Cmd>quit<CR>', 'Fermer la fenêtre')
 if not pcall(require, 'mini.statusline') then return end
 
 require('mini.statusline').setup({ use_icons = false })
-require('mini.files').setup()
-require('mini.pick').setup()
+-- Sans icônes : celles de mini.files et de mini.pick sont des glyphes « Nerd
+-- Font », que la police du poste n'a pas forcément (des carrés à la place).
+require('mini.files').setup({ content = { prefix = function() end } })
+local pick = require('mini.pick')
+pick.setup({ source = { show = pick.default_show } })
 require('mini.extra').setup()
 require('mini.diff').setup()
 require('mini.git').setup()
@@ -89,7 +92,7 @@ require('mini.trailspace').setup()
 require('mini.notify').setup()
 vim.notify = require('mini.notify').make_notify()
 
-local pick, extra = require('mini.pick'), require('mini.extra')
+local extra = require('mini.extra')
 map('<Leader>e', function() require('mini.files').open(vim.api.nvim_buf_get_name(0)) end, 'Explorateur de fichiers')
 map('<Leader>E', function() require('mini.files').open() end, 'Explorateur (dossier courant)')
 map('<Leader>f', pick.builtin.files, 'Chercher un fichier')

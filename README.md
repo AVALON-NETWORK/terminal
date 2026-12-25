@@ -2,10 +2,35 @@
 
 [![CI](https://github.com/AVALON-NETWORK/terminal/actions/workflows/ci.yml/badge.svg)](https://github.com/AVALON-NETWORK/terminal/actions/workflows/ci.yml)
 
+**Français** · [English](README.en.md)
+
 Un terminal complet et prêt à l'emploi pour Debian, Ubuntu, Arch Linux et
-CachyOS, installé en une commande, en ligne ou sans réseau. · [English below](#english)
+CachyOS, installé en une commande, en ligne ou sans réseau.
+
+![L'accueil AVALON NETWORK et l'état du système à la connexion, puis la liste d'un dossier avec l'état git de chaque fichier](docs/captures/accueil.png)
+
+## Installation
+
+```sh
+git clone https://github.com/AVALON-NETWORK/terminal.git
+cd terminal
+sudo ./terminal.sh                  # pour le compte qui lance sudo
+sudo ./terminal.sh -u alice         # pour un autre compte
+```
+
+Le shell de connexion change à la session suivante : déconnecte-toi puis
+reconnecte-toi (ou essaie tout de suite avec `exec zsh -l`). Rien n'est perdu :
+chaque fichier remplacé est sauvegardé, et `--desinstaller` rend l'état d'avant.
 
 ## Ce que tu obtiens
+
+| Recherche floue (Ctrl-T) avec aperçu | Neovim : `Espace` liste les raccourcis |
+|---|---|
+| ![fzf filtre les fichiers du dossier et affiche le contenu coloré du fichier choisi](docs/captures/recherche.png) | ![Neovim ouvert sur un fichier Python, avec la liste des raccourcis de la touche Espace](docs/captures/neovim.png) |
+
+| Arbre par eza, contenu par bat | Différences git par delta |
+|---|---|
+| ![La commande lt affiche l'arbre du dossier, cat colore un fichier TOML](docs/captures/fichiers.png) | ![git diff affiche les lignes retirées et ajoutées avec la coloration du langage](docs/captures/git.png) |
 
 | Domaine | Outils |
 |---|---|
@@ -18,6 +43,15 @@ CachyOS, installé en une commande, en ligne ou sans réseau. · [English below]
 | Édition | **Neovim** et mini.nvim (Debian 13, Ubuntu 24.04, Arch, CachyOS) : explorateur, recherche floue, git dans la marge, complétion, aide des raccourcis ; **vim** et son `.vimrc` partout |
 | Sessions | **tmux** (souris, couleurs 24 bits), une session par utilisateur ouverte d'office |
 | Accueil | MOTD AVALON NETWORK : logo, état du système et jauges mémoire et disque (79 colonnes au plus), à la connexion et dans chaque nouvelle session de terminal |
+
+Tous les paquets viennent des dépôts officiels de la distribution. Quand l'un
+manque (`eza` et `delta` sur les versions anciennes de Debian et Ubuntu), le
+script prend son remplaçant (`exa`) ou s'en passe.
+
+Sous Arch et CachyOS, le script n'installe jamais par une mise à jour partielle :
+il utilise la base de paquets présente, ou met tout le système à jour
+(`pacman -Syu`) quand elle manque ou avec `--maj`. Le MOTD s'y affiche à la
+connexion par `/etc/profile.d`.
 
 ### Neovim
 
@@ -32,28 +66,10 @@ Espace est la touche principale ; appuie dessus et attends pour voir la liste.
 | `Espace w`, `Espace q` | enregistrer, fermer |
 
 Les extensions sont posées à une version épinglée par le script, et le paquet
-hors ligne les contient : Neovim ne télécharge rien.
+hors ligne les contient : Neovim ne télécharge rien. Aucune police particulière
+n'est requise sur le poste.
 
-Tous les paquets viennent des dépôts officiels de la distribution. Quand l'un
-manque (`eza` et `delta` sur les versions anciennes de Debian et Ubuntu), le
-script prend son remplaçant (`exa`) ou s'en passe.
-
-Sous Arch et CachyOS, le script n'installe jamais par une mise à jour partielle :
-il utilise la base de paquets présente, ou met tout le système à jour
-(`pacman -Syu`) quand elle manque ou avec `--maj`. Le MOTD s'y affiche à la
-connexion par `/etc/profile.d`.
-
-## Installation
-
-```sh
-git clone https://github.com/AVALON-NETWORK/terminal.git
-cd terminal
-sudo ./terminal.sh                  # pour le compte qui lance sudo
-sudo ./terminal.sh -u alice         # pour un autre compte
-```
-
-Le shell de connexion change à la session suivante : déconnecte-toi puis
-reconnecte-toi (ou essaie tout de suite avec `exec zsh -l`).
+## Options
 
 | Option | Effet |
 |---|---|
@@ -85,8 +101,8 @@ dater de la même période.
 
 ```sh
 sha256sum -c SHA256SUMS --ignore-missing      # ou : gh attestation verify <fichier> --repo AVALON-NETWORK/terminal
-tar -xzf terminal-2.3.0-debian-12.tar.gz
-sudo ./terminal-2.3.0-debian-12/terminal.sh --hors-ligne
+tar -xzf terminal-2.3.1-debian-12.tar.gz
+sudo ./terminal-2.3.1-debian-12/terminal.sh --hors-ligne
 ```
 
 Pour une autre version de distribution, prépare le paquet sur une machine
@@ -105,47 +121,20 @@ sudo ./terminal.sh --desinstaller   # rend le shell et les fichiers d'origine
 Relancé, le script ne refait que ce qui manque. Les fichiers d'avant la
 première installation sont sauvegardés (`.avant-terminal.<date>`) ; ceux qu'il
 a posés sont reconnus par leurs empreintes (`/var/lib/terminal`) et remplacés
-à la mise à jour. Oh My Zsh ne
-se met pas à jour seul : il quitterait le commit vérifié. La désinstallation
-restaure les sauvegardes et le shell d'origine, retire le MOTD, et garde de côté
-tout fichier modifié depuis (`.apres-terminal.<date>`), jamais effacé. Les
-paquets restent installés.
+à la mise à jour. Oh My Zsh ne se met pas à jour seul : il quitterait le commit
+vérifié. La désinstallation restaure les sauvegardes et le shell d'origine,
+retire le MOTD, et garde de côté tout fichier modifié depuis
+(`.apres-terminal.<date>`), jamais effacé. Les paquets restent installés.
 
 ## Qualité
 
 Chaque changement est testé sur les six distributions (Debian 12 et 13,
-Ubuntu 22.04 et 24.04, Arch, CachyOS) : installation en
-ligne et sans réseau, chaque outil et chaque raccourci vérifié, second passage,
-temps de démarrage de zsh (moins de 100 ms) et désinstallation.
-`scripts/epinglages.sh` signale les nouvelles versions des dépendances
-épinglées, et `--appliquer` les reporte.
-
----
-
-## English
-
-A complete, ready-to-use terminal for Debian, Ubuntu, Arch Linux and CachyOS, installed with one
-command, online or fully offline: zsh with Oh My Zsh and plugins, **eza** for
-`ls`, **bat** for `cat` and man pages, **fd**, **ripgrep**, **fzf** key bindings
-(Ctrl-R, Ctrl-T, Alt-C), **zoxide**, **btop**, **ncdu**, **duf**, **delta**,
-**jq**, **tree**, **Neovim** with pinned mini.nvim (Debian 13, Ubuntu 24.04) and **vim**, **tmux**, and an AVALON
-NETWORK login banner: logo, system status, memory and disk gauges. All packages come from the official
-distribution archives.
-
-```sh
-git clone https://github.com/AVALON-NETWORK/terminal.git && cd terminal
-sudo ./terminal.sh            # or: sudo ./terminal.sh -u alice
-```
-
-**Offline:** every release ships one bundle per distribution (Debian 12 and 13,
-Ubuntu 22.04 and 24.04, Arch, CachyOS) with all package dependencies and the pinned sources,
-checksummed and attested. Extract it and run `sudo ./terminal.sh --hors-ligne`.
-Build your own with `--preparer-hors-ligne DIR` on an identical connected host.
-
-The script is idempotent, fetches Oh My Zsh and plugins at pinned commits (no
-remote script is ever run), backs up every file it replaces, and
-`--desinstaller` restores the previous state. On Arch and CachyOS it never does
-a partial upgrade. Tested in CI on all six distributions, online and offline.
+Ubuntu 22.04 et 24.04, Arch, CachyOS) : installation en ligne et sans réseau,
+chaque outil et chaque raccourci vérifié, second passage, temps de démarrage
+de zsh et désinstallation. Aucun script distant n'est exécuté : Oh My Zsh et les
+extensions sont récupérés à des commits épinglés. `scripts/epinglages.sh`
+signale les nouvelles versions des dépendances épinglées, et `--appliquer` les
+reporte.
 
 ## Licence
 

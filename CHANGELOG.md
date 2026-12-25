@@ -1,5 +1,17 @@
 # Changements
 
+## [2.3.1] - 2026-12-25
+
+### Corrigé
+- Neovim : l'explorateur et la recherche de fichiers n'affichent plus
+  d'icônes, rendues en carrés sur un poste sans police « Nerd Font ».
+- La suggestion de commande s'affiche en gris, et non plus en magenta souligné
+  sur fond cyan.
+
+### Modifié
+- README en français et en anglais, dans deux fichiers, avec des captures ; le
+  paquet hors ligne contient les deux.
+
 ## [2.3.0] - 2026-12-20
 
 ### Modifié
@@ -82,6 +94,7 @@
 
 Première version.
 
+[2.3.1]: https://github.com/AVALON-NETWORK/terminal/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/AVALON-NETWORK/terminal/compare/v2.2.1...v2.3.0
 [2.2.1]: https://github.com/AVALON-NETWORK/terminal/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/AVALON-NETWORK/terminal/compare/v2.1.0...v2.2.0

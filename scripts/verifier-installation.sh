@@ -63,6 +63,14 @@ if command -v nvim >/dev/null; then
         +qa 2>&1)" || echec "Neovim : $lu"
     [[ -z "$lu" ]] || echec "Neovim affiche au démarrage : $lu"
     ok "Neovim $(nvim --version | head -n 1 | cut -d' ' -f2) charge mini.nvim sans message"
+    # Les icônes de mini.nvim sont des glyphes « Nerd Font » (zone privée
+    # d'Unicode, U+E000 à U+F8FF) : sans cette police, des carrés. L'explorateur
+    # et la recherche de fichiers doivent s'en passer.
+    lu="$(runuser -u "$compte" -- env HOME="$maison" nvim --headless \
+        "+lua require('mini.files').open(vim.fn.expand('~')); local t = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), '\n'); assert(#t > 0, 'explorateur vide'); assert(not t:find('\238[\128-\191][\128-\191]') and not t:find('\239[\128-\163][\128-\191]'), 'icône dans l explorateur'); assert(MiniPick.config.source.show == MiniPick.default_show, 'icônes dans la recherche')" \
+        +qa! 2>&1)" || echec "Neovim : $lu"
+    [[ -z "$lu" ]] || echec "Neovim, icônes : $lu"
+    ok "Neovim sans icône de police spéciale"
 else
     verifier_zsh vim 'print -r -- $EDITOR'
     echo "info Neovim absent ou trop ancien sur cette distribution : vim seul"

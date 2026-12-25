@@ -28,7 +28,7 @@
 # -----------------------------------------------------------------------------
 set -euo pipefail
 
-readonly TERMINAL_VERSION="2.3.0"
+readonly TERMINAL_VERSION="2.3.1"
 
 # Dépendances git, épinglées à des commits vérifiés.
 readonly OMZ_DEPOT="https://github.com/ohmyzsh/ohmyzsh.git"
@@ -627,7 +627,7 @@ preparer_hors_ligne() {
     local sortie="$1"
     [[ ! -e "$sortie" ]] || erreur "$sortie existe déjà"
     mkdir -p "$sortie/sources"
-    cp -r "$RACINE/terminal.sh" "$RACINE/config" "$RACINE/LICENSE" "$RACINE/README.md" "$sortie/"
+    cp -r "$RACINE/terminal.sh" "$RACINE/config" "$RACINE/LICENSE" "$RACINE/README.md" "$RACINE/README.en.md" "$sortie/"
     systeme_cible >"$sortie/SYSTEME"
 
     local paquets tous

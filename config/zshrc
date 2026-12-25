@@ -9,7 +9,8 @@ ZSH_THEME="obraun"
 # un git pull de ce dépôt pour passer aux versions suivantes.
 zstyle ':omz:update' mode disabled
 
-ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE="fg=#ff00ff,bg=cyan,bold,underline"
+# Suggestion en gris discret, lisible sur fond clair comme sur fond sombre.
+ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE="fg=244"
 ZSH_AUTOSUGGEST_STRATEGY=(history completion)
 
 # zsh-syntax-highlighting en dernier : elle doit voir les autres widgets.
