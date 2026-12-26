@@ -102,7 +102,8 @@ fi
 
 # MOTD : une fois par session tmux (dans son premier shell, sinon tmux le
 # cacherait), ou, sans tmux, à chaque terminal qui n'est pas une connexion
-# (celles-ci l'ont déjà par pam_motd ou profile.d). `motd` le réaffiche,
+# (celles-ci l'ont déjà par pam_motd ou profile.d) et où profile.d ne vient pas
+# de l'afficher (AVALON_MOTD_AFFICHE). `motd` le réaffiche,
 # TERMINAL_SANS_MOTD=1 le coupe.
 for _m in /etc/update-motd.d/05-avalon /usr/local/bin/avalon-motd; do
     if [[ -x "$_m" ]]; then
@@ -113,14 +114,14 @@ for _m in /etc/update-motd.d/05-avalon /usr/local/bin/avalon-motd; do
                     tmux set-environment AVALON_MOTD_VU 1
                     "$_m"
                 fi
-            elif (( ! _terminal_tmux )) && [[ ! -o login ]]; then
+            elif (( ! _terminal_tmux )) && [[ ! -o login && -z "${AVALON_MOTD_AFFICHE:-}" ]]; then
                 "$_m"
             fi
         fi
         break
     fi
 done
-unset _m
+unset _m AVALON_MOTD_AFFICHE
 
 if (( _terminal_tmux )); then
     unset _terminal_tmux

@@ -1,7 +1,7 @@
 #!/bin/sh
 # MOTD d'AVALON NETWORK, posé par terminal.sh : /etc/update-motd.d/05-avalon
 # (Debian, Ubuntu : pam_motd l'affiche) ou /usr/local/bin/avalon-motd (Arch,
-# CachyOS : /etc/profile.d le lance). La commande `motd` le réaffiche.
+# CachyOS, famille Red Hat : /etc/profile.d le lance). La commande `motd` le réaffiche.
 # AVALON_MOTD_SANS_COULEUR=1 le rend en noir et blanc.
 #
 # Le logo à gauche (triangle et vagues, en demi-blocs), l'état du système à

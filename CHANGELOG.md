@@ -1,5 +1,32 @@
 # Changements
 
+## [2.4.0] - 2026-12-27
+
+### Ajouté
+- Fedora, Rocky Linux 9 et 10, AlmaLinux 9 et 10 : installation en ligne et
+  sans réseau, paquet hors ligne joint à chaque version. Sous Rocky Linux et
+  AlmaLinux, la plupart des outils viennent d'EPEL : `--epel` l'active, le
+  script n'ajoute pas ce dépôt de lui-même. La préparation d'un paquet hors
+  ligne vérifie la signature de chaque paquet téléchargé.
+- Le message de fin rappelle les réglages `TERMINAL_SANS_TMUX=1` et
+  `TERMINAL_SANS_ALIAS=1`.
+
+### Corrigé
+- Paquet hors ligne : il joint les paquets issus des mêmes sources que ceux
+  qu'il installe (`vim-tiny` avec `vim`). Sur une cible moins à jour que le
+  paquet, ils sont mis à jour ensemble ; avant, apt retirait `vim-tiny`.
+- Installation hors ligne sous Arch et CachyOS : un paquet décompressé dans
+  un dossier personnel fermé aux autres comptes s'installe ; pacman 7 ne
+  parvenait pas à le lire.
+- Installation hors ligne sous Debian et Ubuntu : apt n'avertit plus pour
+  chaque index compressé absent du paquet.
+- Le MOTD ne s'affiche qu'une fois là où `/etc/profile.d` est relu dans chaque
+  shell.
+
+### Modifié
+- README : l'installation sans réseau et la désinstallation passent en tête,
+  avec des démonstrations animées.
+
 ## [2.3.1] - 2026-12-25
 
 ### Corrigé

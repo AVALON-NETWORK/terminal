@@ -31,7 +31,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["debian:12", "debian:13", "ubuntu:22.04", "ubuntu:24.04", "archlinux:latest", "cachyos/cachyos:latest"]
+        image:
+          - "debian:12"
+          - "debian:13"
+          - "ubuntu:22.04"
+          - "ubuntu:24.04"
+          - "archlinux:latest"
+          - "cachyos/cachyos:latest"
+          - "fedora:latest"
+          - "rockylinux/rockylinux:9"
+          - "rockylinux/rockylinux:10"
+          - "almalinux:9"
+          - "almalinux:10"
+        # Hors de Fedora, la famille Red Hat prend ses outils dans EPEL. Elle
+        # est prise en charge depuis la 2.4.0 : pas de mise à jour depuis la 2.2.1.
+        include:
+          - { image: "fedora:latest", recente: true }
+          - { image: "rockylinux/rockylinux:9", options: "--epel", recente: true }
+          - { image: "rockylinux/rockylinux:10", options: "--epel", recente: true }
+          - { image: "almalinux:9", options: "--epel", recente: true }
+          - { image: "almalinux:10", options: "--epel", recente: true }
     container: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,7 +62,9 @@ jobs:
           echo "# zshrc d'origine" > /home/demo/.zshrc
           chown demo:demo /home/demo/.zshrc
       - name: Première installation
-        run: ./terminal.sh --utilisateur demo
+        env:
+          OPTIONS: ${{ matrix.options }}
+        run: ./terminal.sh --utilisateur demo $OPTIONS
       - name: Vérifications
         run: ./scripts/verifier-installation.sh demo
       - name: Temps de démarrage de zsh
@@ -60,8 +81,10 @@ jobs:
             if [ -x "$m" ]; then "$m" | tee -a "$GITHUB_STEP_SUMMARY"; fi
           done
       - name: Seconde installation (idempotente)
+        env:
+          OPTIONS: ${{ matrix.options }}
         run: |
-          ./terminal.sh --utilisateur demo 2>&1 | tee seconde.txt
+          ./terminal.sh --utilisateur demo $OPTIONS 2>&1 | tee seconde.txt
           test "$(find /home/demo -maxdepth 1 -name '*avant-terminal*' | wc -l)" = 1
           grep -q "déjà à jour" seconde.txt
       - name: Désinstallation
@@ -82,6 +105,7 @@ jobs:
           test -z "$(find /home/demo -maxdepth 1 -name '.oh-my-zsh.*-terminal.*')"
           test ! -e /var/lib/terminal
       - name: Mise à jour depuis la 2.2.1, puis désinstallation
+        if: ${{ !matrix.recente }}
         run: |
           set -eu
           # Le dossier de travail n'est pas un dépôt git dans ces conteneurs.
@@ -106,15 +130,36 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["debian:12", "debian:13", "ubuntu:22.04", "ubuntu:24.04", "archlinux:latest", "cachyos/cachyos:latest"]
+        image:
+          - "debian:12"
+          - "debian:13"
+          - "ubuntu:22.04"
+          - "ubuntu:24.04"
+          - "archlinux:latest"
+          - "cachyos/cachyos:latest"
+          - "fedora:latest"
+          - "rockylinux/rockylinux:9"
+          - "rockylinux/rockylinux:10"
+          - "almalinux:9"
+          - "almalinux:10"
+        # Hors de Fedora, la famille Red Hat prend ses outils dans EPEL. Elle
+        # est prise en charge depuis la 2.4.0 : pas de mise à jour depuis la 2.2.1.
+        include:
+          - { image: "fedora:latest", recente: true }
+          - { image: "rockylinux/rockylinux:9", options: "--epel", recente: true }
+          - { image: "rockylinux/rockylinux:10", options: "--epel", recente: true }
+          - { image: "almalinux:9", options: "--epel", recente: true }
+          - { image: "almalinux:10", options: "--epel", recente: true }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Préparation du paquet (avec réseau)
+        env:
+          OPTIONS: ${{ matrix.options }}
         run: |
           docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP:/sortie" ${{ matrix.image }} \
-            /src/terminal.sh --preparer-hors-ligne /sortie/paquet
+            /src/terminal.sh --preparer-hors-ligne /sortie/paquet $OPTIONS
           du -sh "$RUNNER_TEMP/paquet" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Installation sans réseau
         run: |
@@ -126,7 +171,11 @@ jobs:
               fi
               useradd -m -s /bin/bash demo
               if getent hosts github.com >/dev/null 2>&1; then echo "le réseau devrait être coupé"; exit 1; fi
-              /paquet/terminal.sh --hors-ligne /paquet --utilisateur demo
+              # Comme après un tar -xzf : le paquet est dans un dossier personnel
+              # fermé aux autres comptes.
+              chmod 700 /home/demo
+              cp -a /paquet /home/demo/paquet
+              /home/demo/paquet/terminal.sh --hors-ligne --utilisateur demo
               /scripts/verifier-installation.sh demo
             '
       - name: Paquet altéré refusé

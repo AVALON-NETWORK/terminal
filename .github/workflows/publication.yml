@@ -19,6 +19,12 @@ jobs:
           - { image: "ubuntu:24.04", nom: ubuntu-24.04 }
           - { image: "archlinux:latest", nom: arch }
           - { image: "cachyos/cachyos:latest", nom: cachyos }
+          # Fedora : le nom du paquet prend la version du jour (fedora-45…).
+          - { image: "fedora:latest", nom: fedora }
+          - { image: "rockylinux/rockylinux:9", nom: rocky-9, options: "--epel" }
+          - { image: "rockylinux/rockylinux:10", nom: rocky-10, options: "--epel" }
+          - { image: "almalinux:9", nom: almalinux-9, options: "--epel" }
+          - { image: "almalinux:10", nom: almalinux-10, options: "--epel" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,22 +33,27 @@ jobs:
         env:
           IMAGE: ${{ matrix.image }}
           NOM: ${{ matrix.nom }}
+          OPTIONS: ${{ matrix.options }}
           ETIQUETTE: ${{ github.ref_name }}
         run: |
           dossier="terminal-${ETIQUETTE#v}-$NOM"
           docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP:/sortie" "$IMAGE" \
-            /src/terminal.sh --preparer-hors-ligne "/sortie/$dossier"
+            /src/terminal.sh --preparer-hors-ligne "/sortie/$dossier" $OPTIONS
+          if [ "$NOM" = fedora ]; then
+            version="$(cut -d' ' -f2 "$RUNNER_TEMP/$dossier/SYSTEME")"
+            sudo mv "$RUNNER_TEMP/$dossier" "$RUNNER_TEMP/$dossier-$version"
+            dossier="$dossier-$version"
+          fi
+          echo "DOSSIER=$dossier" >> "$GITHUB_ENV"
           sudo tar -C "$RUNNER_TEMP" --owner=0 --group=0 --sort=name -czf "$dossier.tar.gz" "$dossier"
       - name: Essai sans réseau
         env:
           IMAGE: ${{ matrix.image }}
-          NOM: ${{ matrix.nom }}
-          ETIQUETTE: ${{ github.ref_name }}
         run: |
           docker run --rm --network none -v "$PWD:/w:ro" "$IMAGE" bash -euc "
             useradd -m -s /bin/bash demo
-            tar -C /tmp -xzf /w/terminal-${ETIQUETTE#v}-$NOM.tar.gz
-            /tmp/terminal-${ETIQUETTE#v}-$NOM/terminal.sh --hors-ligne -u demo
+            tar -C /tmp -xzf /w/$DOSSIER.tar.gz
+            /tmp/$DOSSIER/terminal.sh --hors-ligne -u demo
             /w/scripts/verifier-installation.sh demo
           "
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

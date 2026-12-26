@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # -----------------------------------------------------------------------------
-# terminal.sh : installe un terminal complet sur Debian, Ubuntu, Arch et
-# CachyOS pour le
-# compte choisi : zsh, Oh My Zsh, tmux, vim, des outils modernes (eza, bat,
+# terminal.sh : installe un terminal complet sur Debian, Ubuntu, Arch, CachyOS,
+# Fedora, Rocky Linux et AlmaLinux pour le compte choisi : zsh, Oh My Zsh,
+# tmux, vim, des outils modernes (eza, bat,
 # fd, ripgrep, fzf, zoxide, btop, ncdu, duf, delta, jq, tree), Neovim avec
 # mini.nvim (si la distribution a Neovim 0.9 ou plus) et un MOTD.
 # En ligne, ou hors ligne depuis un paquet préparé.
@@ -10,7 +10,9 @@
 # Usage : sudo ./terminal.sh [options]
 #   -u, --utilisateur NOM        compte à configurer (défaut : celui qui a lancé sudo)
 #       --maj                    met aussi le système à jour (apt-get upgrade,
-#                                pacman -Syu)
+#                                pacman -Syu, dnf upgrade)
+#       --epel                   Rocky Linux, AlmaLinux : active le dépôt EPEL,
+#                                d'où viennent la plupart des outils
 #       --sans-outils            zsh, Oh My Zsh et tmux seulement
 #       --sans-motd              ne pose pas le message d'accueil du système
 #       --garder-shell           ne change pas le shell de connexion
@@ -28,7 +30,7 @@
 # -----------------------------------------------------------------------------
 set -euo pipefail
 
-readonly TERMINAL_VERSION="2.3.1"
+readonly TERMINAL_VERSION="2.4.0"
 
 # Dépendances git, épinglées à des commits vérifiés.
 readonly OMZ_DEPOT="https://github.com/ohmyzsh/ohmyzsh.git"
@@ -55,11 +57,18 @@ readonly OUTILS_ARCH=(
     "eza" "bat" "fd" "ripgrep" "fzf" "zoxide" "btop"
     "ncdu" "duf" "git-delta" "jq" "tree" "vim"
 )
-# MOTD : sous Debian et Ubuntu, pam_motd exécute update-motd.d ; sous Arch, il
+# Famille Red Hat : les images minimales n'ont ni cmp (diffutils) ni runuser
+# (util-linux). Hors de Fedora, la plupart des outils viennent d'EPEL.
+readonly PAQUETS_BASE_REDHAT=(zsh tmux git ca-certificates diffutils findutils tar util-linux)
+readonly OUTILS_REDHAT=(
+    "eza" "bat" "fd-find" "ripgrep" "fzf" "zoxide" "btop htop"
+    "ncdu" "duf" "git-delta" "jq" "tree" "vim-enhanced"
+)
+# MOTD : sous Debian et Ubuntu, pam_motd exécute update-motd.d ; ailleurs, il
 # n'affiche que des fichiers statiques, donc profile.d le lance à la connexion.
 readonly MOTD_DEBIAN="/etc/update-motd.d/05-avalon"
-readonly MOTD_ARCH="/usr/local/bin/avalon-motd"
-readonly MOTD_PROFIL_ARCH="/etc/profile.d/avalon-motd.sh"
+readonly MOTD_COMMANDE="/usr/local/bin/avalon-motd"
+readonly MOTD_PROFIL="/etc/profile.d/avalon-motd.sh"
 
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly RACINE
@@ -68,17 +77,20 @@ readonly DATE_SAUVEGARDE
 
 utilisateur="${SUDO_USER:-root}"
 mise_a_jour=0
+avec_epel=0
 avec_outils=1
 avec_motd=1
 changer_shell=1
 action=installer
 hors_ligne=""
 preparation=""
-# debian ou arch, fixé par verifier_systeme.
+# debian, arch ou redhat, fixé par verifier_systeme.
 famille=""
-# Options apt ou pacman du dépôt local d'un paquet hors ligne (vides en ligne).
+# Options apt, pacman ou dnf du dépôt local d'un paquet hors ligne (vides en
+# ligne).
 APT_OPTS=()
 PACMAN_OPTS=()
+DNF_OPTS=()
 
 journal() { printf '%s [terminal] %s\n' "$(date '+%H:%M:%S')" "$*" >&2; }
 erreur() { journal "erreur : $*"; exit 1; }
@@ -94,6 +106,7 @@ lire_options() {
                 shift 2
                 ;;
             --maj) mise_a_jour=1; shift ;;
+            --epel) avec_epel=1; shift ;;
             --sans-outils) avec_outils=0; shift ;;
             --sans-motd) avec_motd=0; shift ;;
             --garder-shell) changer_shell=0; shift ;;
@@ -132,14 +145,18 @@ systeme() {
 
 # systeme_cible : ce que vise un paquet hors ligne. Arch et CachyOS évoluent en
 # continu : leur identifiant suffit (VERSION_ID n'y existe pas, sauf dans
-# certaines images de conteneur).
+# certaines images de conteneur). Dans la famille Red Hat, la version majeure
+# suffit (9.6 et 9.7 partagent leurs paquets).
 systeme_cible() {
-    if [[ "$famille" == arch ]]; then
-        systeme | cut -d' ' -f1
-    else
-        systeme | cut -d' ' -f1,2
-    fi
+    case "$famille" in
+        arch) systeme | cut -d' ' -f1 ;;
+        redhat) systeme | awk '{ sub(/\..*/, "", $2); print $1, $2 }' ;;
+        *) systeme | cut -d' ' -f1,2 ;;
+    esac
 }
+
+# est_el : RHEL ou un dérivé (Rocky Linux, AlmaLinux…), donc pas Fedora.
+est_el() { [[ "$famille" == redhat && "$(systeme | cut -d' ' -f1)" != fedora ]]; }
 
 verifier_systeme() {
     [[ $EUID -eq 0 ]] || erreur "à lancer avec sudo ou en root"
@@ -147,17 +164,45 @@ verifier_systeme() {
     case " $(systeme) " in
         *" debian "* | *" ubuntu "*) famille=debian ;;
         *" arch "* | *" cachyos "*) famille=arch ;;
-        *) erreur "distribution non prise en charge ($(systeme)) : Debian, Ubuntu, Arch ou CachyOS" ;;
+        *" fedora "* | *" rhel "*) famille=redhat ;;
+        *) erreur "distribution non prise en charge ($(systeme)) : Debian, Ubuntu, Arch, CachyOS, Fedora, Rocky Linux ou AlmaLinux" ;;
     esac
+    if est_el; then
+        local majeure
+        majeure="$(systeme_cible | cut -d' ' -f2)"
+        [[ "$majeure" =~ ^[0-9]+$ && "$majeure" -ge 9 ]] \
+            || erreur "version non prise en charge ($(systeme_cible)) : 9 ou plus"
+    elif [[ $avec_epel -eq 1 ]]; then
+        erreur "--epel ne concerne que RHEL et ses dérivés (Rocky Linux, AlmaLinux)"
+    fi
     if [[ "$action" != preparer ]]; then
         getent passwd "$utilisateur" >/dev/null || erreur "compte inconnu : $utilisateur"
     fi
 }
 
-# disponible PAQUET : vrai si apt ou pacman connaît un candidat à installer.
+# charger_catalogue_dnf : CATALOGUE_DNF reçoit « nom version » pour chaque
+# paquet que le script peut demander et que dnf sait installer. dnf est lent à
+# interroger : une seule requête, à ne pas appeler dans un sous-shell.
+CATALOGUE_DNF=""
+charger_catalogue_dnf() {
+    [[ -z "$CATALOGUE_DNF" ]] || return 0
+    local noms
+    read -r -a noms <<<"${OUTILS_REDHAT[*]} neovim"
+    CATALOGUE_DNF="$(dnf -q "${DNF_OPTS[@]}" repoquery --latest-limit 1 --qf '%{name} %{version}\n' "${noms[@]}" 2>/dev/null \
+        | awk 'NF == 2' | sort -u)"
+    [[ -n "$CATALOGUE_DNF" ]] || CATALOGUE_DNF="aucun"
+}
+
+# disponible PAQUET : vrai si apt, pacman ou dnf connaît un candidat à
+# installer.
 disponible() {
     if [[ "$famille" == arch ]]; then
         pacman "${PACMAN_OPTS[@]}" -Si "$1" >/dev/null 2>&1
+        return
+    fi
+    if [[ "$famille" == redhat ]]; then
+        charger_catalogue_dnf
+        awk -v p="$1" '$1 == p { trouve = 1 } END { exit !trouve }' <<<"$CATALOGUE_DNF"
         return
     fi
     local candidat
@@ -168,11 +213,11 @@ disponible() {
 # paquets_voulus : la liste à installer, outils compris s'ils sont demandés.
 paquets_voulus() {
     local base outils
-    if [[ "$famille" == arch ]]; then
-        base=("${PAQUETS_BASE_ARCH[@]}") outils=("${OUTILS_ARCH[@]}")
-    else
-        base=("${PAQUETS_BASE_DEBIAN[@]}") outils=("${OUTILS_DEBIAN[@]}")
-    fi
+    case "$famille" in
+        arch) base=("${PAQUETS_BASE_ARCH[@]}") outils=("${OUTILS_ARCH[@]}") ;;
+        redhat) base=("${PAQUETS_BASE_REDHAT[@]}") outils=("${OUTILS_REDHAT[@]}") ;;
+        *) base=("${PAQUETS_BASE_DEBIAN[@]}") outils=("${OUTILS_DEBIAN[@]}") ;;
+    esac
     printf '%s\n' "${base[@]}"
     [[ $avec_outils -eq 1 ]] || return 0
     local groupe p
@@ -232,7 +277,11 @@ ouvrir_depot_local_arch() {
     [[ -f "$depot/terminal.db" ]] || erreur "paquet hors ligne incomplet : $depot/terminal.db introuvable"
     verifier_cible
     conf="$(mktemp)"
-    sed -n '/^\[options\]/,/^\[/{/^\[/!p}' /etc/pacman.conf | { printf '[options]\n'; cat; } >"$conf"
+    # Sans DownloadUser : rien ne vient du réseau, et l'utilisateur de
+    # téléchargement de pacman ne lit pas un paquet posé dans un dossier
+    # personnel fermé aux autres comptes.
+    sed -n '/^\[options\]/,/^\[/{/^\[/d;/^[[:space:]]*DownloadUser/d;p}' /etc/pacman.conf \
+        | { printf '[options]\n'; cat; } >"$conf"
     printf '\n[terminal]\nSigLevel = Optional TrustAll\nServer = file://%s\n' "$depot" >>"$conf"
     PACMAN_OPTS=(--config "$conf")
 }
@@ -261,9 +310,59 @@ installer_paquets_arch() {
         || erreur "pacman a échoué ; si la base de paquets est ancienne, relancer avec --maj"
 }
 
+# ouvrir_depot_local_redhat : dnf ne voit que le dépôt du paquet hors ligne,
+# dont l'intégrité vient d'être vérifiée par ses empreintes.
+ouvrir_depot_local_redhat() {
+    local depot="$hors_ligne/rpms"
+    [[ -d "$depot/repodata" ]] || erreur "paquet hors ligne incomplet : $depot/repodata introuvable"
+    verifier_cible
+    DNF_OPTS=(--repofrompath "terminal,file://$depot" --repo terminal --nogpgcheck --refresh)
+}
+
+epel_actif() { dnf -q repolist --enabled 2>/dev/null | awk '$1 == "epel" { actif = 1 } END { exit !actif }'; }
+
+# activer_epel : hors de Fedora, la plupart des outils viennent d'EPEL. Le
+# script n'ajoute ce dépôt que sur demande (--epel).
+activer_epel() {
+    est_el || return 0
+    epel_actif && return 0
+    if [[ $avec_epel -eq 0 ]]; then
+        [[ $avec_outils -eq 0 ]] \
+            || journal "EPEL n'est pas activé : la plupart des outils en viennent (--epel l'active)"
+        return 0
+    fi
+    journal "activation d'EPEL (paquet epel-release)"
+    dnf -q -y install epel-release >/dev/null \
+        || erreur "epel-release introuvable : activer EPEL selon sa documentation, puis relancer"
+}
+
+installer_paquets_redhat() {
+    local paquets
+    if [[ -n "$hors_ligne" ]]; then
+        journal "dépôt local : $hors_ligne/rpms"
+        ouvrir_depot_local_redhat
+    else
+        activer_epel
+        if [[ $mise_a_jour -eq 1 ]]; then
+            journal "mise à jour du système"
+            dnf -q -y upgrade >/dev/null
+        fi
+    fi
+    mapfile -t paquets < <(paquets_voulus)
+    journal "installation : ${paquets[*]}"
+    dnf -q -y "${DNF_OPTS[@]}" --setopt=install_weak_deps=False install "${paquets[@]}" >/dev/null
+    if [[ -n "$hors_ligne" ]]; then
+        dnf -q "${DNF_OPTS[@]}" clean all >/dev/null 2>&1 || true
+    fi
+}
+
 installer_paquets() {
     if [[ "$famille" == arch ]]; then
         installer_paquets_arch
+        return
+    fi
+    if [[ "$famille" == redhat ]]; then
+        installer_paquets_redhat
         return
     fi
     export DEBIAN_FRONTEND=noninteractive
@@ -420,6 +519,13 @@ version_paquet() {
         sed -e 's/^[0-9]*://' -e 's/-[^-]*$//' <<<"$v"
         return
     fi
+    if [[ "$famille" == redhat ]]; then
+        charger_catalogue_dnf
+        v="$(rpm -q --qf '%{VERSION}' "$1" 2>/dev/null)" \
+            || v="$(awk -v p="$1" '$1 == p { print $2; exit }' <<<"$CATALOGUE_DNF")"
+        printf '%s\n' "$v"
+        return
+    fi
     v="$(dpkg-query -W -f='${Version}' "$1" 2>/dev/null || true)"
     if [[ -z "$v" ]]; then
         v="$(apt-cache "${APT_OPTS[@]}" policy "$1" 2>/dev/null | sed -n 's/^  Candidate: //p')"
@@ -483,9 +589,9 @@ installer_neovim() {
 
 # Le MOTD est commun au système ; le motd statique n'est pas touché.
 installer_motd() {
-    if [[ "$famille" == arch ]]; then
-        poser "$RACINE/config/motd-avalon" "$MOTD_ARCH" 0755 root
-        poser "$RACINE/config/profil-motd.sh" "$MOTD_PROFIL_ARCH" 0644 root
+    if [[ "$famille" != debian ]]; then
+        poser "$RACINE/config/motd-avalon" "$MOTD_COMMANDE" 0755 root
+        poser "$RACINE/config/profil-motd.sh" "$MOTD_PROFIL" 0644 root
     else
         mkdir -p "$(dirname "$MOTD_DEBIAN")"
         poser "$RACINE/config/motd-avalon" "$MOTD_DEBIAN" 0755 root
@@ -494,6 +600,15 @@ installer_motd() {
 
 # Dossier d'état : le shell d'origine, pour pouvoir le rendre.
 dossier_etat() { printf '%s/.local/state/terminal' "$1"; }
+
+# fixer_shell SHELL : chsh n'est pas installé partout (Fedora, Rocky Linux 9).
+fixer_shell() {
+    if command -v chsh >/dev/null; then
+        chsh -s "$1" "$utilisateur"
+    else
+        usermod -s "$1" "$utilisateur"
+    fi
+}
 
 changer_shell_de_connexion() {
     local maison="$1" zsh actuel etat
@@ -506,7 +621,7 @@ changer_shell_de_connexion() {
     etat="$(dossier_etat "$maison")"
     en_tant_que mkdir -p "$etat"
     [[ -f "$etat/shell-avant" ]] || printf '%s\n' "$actuel" | en_tant_que tee "$etat/shell-avant" >/dev/null
-    chsh -s "$zsh" "$utilisateur"
+    fixer_shell "$zsh"
     journal "shell de $utilisateur : $zsh"
 }
 
@@ -559,7 +674,7 @@ desinstaller() {
     if [[ -f "$etat/shell-avant" ]]; then
         shell_avant="$(<"$etat/shell-avant")"
         if [[ -x "$shell_avant" ]]; then
-            chsh -s "$shell_avant" "$utilisateur"
+            fixer_shell "$shell_avant"
             journal "shell de $utilisateur : $shell_avant"
         fi
     fi
@@ -574,10 +689,10 @@ desinstaller() {
     fi
     rm -rf -- "$maison/.local/share/nvim/site/pack/terminal"
     local motd
-    for motd in "$MOTD_DEBIAN" "$MOTD_ARCH"; do
+    for motd in "$MOTD_DEBIAN" "$MOTD_COMMANDE"; do
         [[ ! -e "$motd" ]] || restaurer "$motd" "$RACINE/config/motd-avalon"
     done
-    [[ ! -e "$MOTD_PROFIL_ARCH" ]] || restaurer "$MOTD_PROFIL_ARCH" "$RACINE/config/profil-motd.sh"
+    [[ ! -e "$MOTD_PROFIL" ]] || restaurer "$MOTD_PROFIL" "$RACINE/config/profil-motd.sh"
     if ajouts_personnels "$maison/.oh-my-zsh"; then
         mv -- "$maison/.oh-my-zsh" "$maison/.oh-my-zsh.apres-terminal.$DATE_SAUVEGARDE"
         journal ".oh-my-zsh contient des ajouts personnels : gardé en .oh-my-zsh.apres-terminal.$DATE_SAUVEGARDE"
@@ -623,6 +738,48 @@ preparer_paquets_arch() {
     printf '%s\n' "${paquets[@]}" >"$sortie/paquets/LISTE"
 }
 
+# preparer_paquets_redhat DOSSIER : les paquets, toutes leurs dépendances
+# (installées ici ou non) et l'index du dépôt dnf local.
+preparer_paquets_redhat() {
+    local sortie="$1" paquets
+    activer_epel
+    dnf -q -y install git ca-certificates createrepo_c >/dev/null
+    # dnf 4 : la commande download est une extension.
+    dnf download --help >/dev/null 2>&1 || dnf -q -y install dnf-plugins-core >/dev/null
+    mapfile -t paquets < <(paquets_voulus)
+    mkdir -p "$sortie/rpms"
+    journal "téléchargement de ${paquets[*]} et de toutes leurs dépendances"
+    dnf -q download --resolve --alldeps --destdir "$sortie/rpms" "${paquets[@]}" >/dev/null
+    # Les paquets issus des mêmes sources que ceux demandés (vim-minimal pour
+    # vim-enhanced) : une cible qui en a un plus ancien doit pouvoir le mettre
+    # à jour en même temps, sinon dnf refuse l'installation.
+    local freres archs
+    archs=(--arch "$(uname -m)" --arch noarch)
+    mapfile -t freres < <(dnf -q repoquery --latest-limit 1 "${archs[@]}" --qf '%{name} %{sourcerpm}\n' 2>/dev/null \
+        | awk -v demandes="${paquets[*]}" '
+            BEGIN { n = split(demandes, d, " "); for (i = 1; i <= n; i++) voulu[d[i]] = 1 }
+            NF == 2 { source[$1] = $2; if ($1 in voulu) garde[$2] = 1 }
+            END { for (p in source) if (source[p] in garde && !(p in voulu)) print p }' | sort)
+    if [[ ${#freres[@]} -gt 0 ]]; then
+        dnf -q download "${archs[@]}" --destdir "$sortie/rpms" "${freres[@]}" >/dev/null
+    fi
+    # dnf download ne vérifie pas les signatures (apt et pacman le font) : rpm
+    # s'en charge ici, avec les clés de la distribution et, s'il sert, d'EPEL.
+    local cle verdict
+    if epel_actif; then
+        for cle in /etc/pki/rpm-gpg/RPM-GPG-KEY-EPEL-*; do
+            [[ -f "$cle" ]] && { rpmkeys --import "$cle" 2>/dev/null || true; }
+        done
+    fi
+    if ! verdict="$(rpmkeys --define '_pkgverify_level signature' --checksig "$sortie"/rpms/*.rpm 2>&1)"; then
+        printf '%s\n' "$verdict" | grep -v ' OK$' >&2 || true
+        erreur "signature absente ou invalide parmi les paquets téléchargés"
+    fi
+    journal "signatures des paquets vérifiées"
+    createrepo_c -q "$sortie/rpms" >/dev/null
+    printf '%s\n' "${paquets[@]}" >"$sortie/rpms/LISTE"
+}
+
 preparer_hors_ligne() {
     local sortie="$1"
     [[ ! -e "$sortie" ]] || erreur "$sortie existe déjà"
@@ -634,6 +791,9 @@ preparer_hors_ligne() {
     if [[ "$famille" == arch ]]; then
         preparer_paquets_arch "$sortie"
         mapfile -t paquets <"$sortie/paquets/LISTE"
+    elif [[ "$famille" == redhat ]]; then
+        preparer_paquets_redhat "$sortie"
+        mapfile -t paquets <"$sortie/rpms/LISTE"
     else
         export DEBIAN_FRONTEND=noninteractive
         apt-get update -qq
@@ -647,8 +807,22 @@ preparer_hors_ligne() {
             | grep -v -e '^ ' -e '^<' | sed 's/:any$//' | sort -u)
         journal "téléchargement de ${#tous[@]} paquets (${paquets[*]} et leurs dépendances)"
         chown _apt "$sortie/debs" 2>/dev/null || true
+        # Les paquets issus des mêmes sources que ceux demandés (vim-tiny pour
+        # vim) : une cible qui en a un plus ancien le met à jour en même temps,
+        # au lieu de le voir retiré.
+        local freres
+        mapfile -t freres < <(apt-cache dumpavail | awk -v demandes="${paquets[*]}" '
+            BEGIN { n = split(demandes, d, " "); for (i = 1; i <= n; i++) voulu[d[i]] = 1 }
+            /^Package:/ { p = $2; s = p }
+            /^Source:/ { s = $2 }
+            /^$/ { if (p != "") { source[p] = s; if (p in voulu) garde[s] = 1 }; p = "" }
+            END { for (p in source) if (source[p] in garde) print p }')
+        mapfile -t tous < <(printf '%s\n' "${tous[@]}" "${freres[@]}" | sort -u)
         (cd "$sortie/debs" && apt-get download -qq "${tous[@]}")
         (cd "$sortie/debs" && apt-ftparchive packages . >Packages 2>/dev/null)
+        # Avec un fichier Release, apt ne cherche que l'index présent, sans
+        # avertir pour chaque format compressé absent.
+        apt-ftparchive release "$sortie/debs" >"$sortie/Release" && mv "$sortie/Release" "$sortie/debs/Release"
     fi
 
     local ligne nom depot commit
@@ -721,6 +895,8 @@ main() {
         journal "reconnecte-toi (une nouvelle fenêtre de terminal ne suffit pas)."
         journal "Pour essayer tout de suite dans ce terminal : exec zsh -l"
     fi
+    journal "tmux s'ouvre d'office, ls et cat passent par eza et bat : pour s'en passer,"
+    journal "TERMINAL_SANS_TMUX=1 ou TERMINAL_SANS_ALIAS=1 dans ~/.zshenv (voir le README)."
 }
 
 main "$@"

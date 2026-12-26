@@ -21,11 +21,25 @@ for p in zsh-autosuggestions zsh-syntax-highlighting zsh-completions; do
 done
 ok "fichiers et extensions"
 
+# Ce que les dépôts d'une distribution n'ont pas : eza manque à EPEL (Rocky
+# Linux, AlmaLinux), zoxide à EPEL 10. Partout ailleurs, l'absence est un écart.
+# shellcheck disable=SC1091
+systeme="$(. /etc/os-release && v="${VERSION_ID:-}" && printf '%s %s' "${ID:-}" "${v%%.*}")"
+case "$systeme" in
+    "rocky 9" | "almalinux 9") tolere=" eza " ;;
+    "rocky 10" | "almalinux 10") tolere=" eza zoxide " ;;
+    *) tolere="" ;;
+esac
 un_de() { local c; for c in "$@"; do command -v "$c" >/dev/null && { echo "$c"; return; }; done; return 1; }
 for groupe in "eza exa" "bat batcat" "fd fdfind" rg fzf zoxide "btop htop" ncdu duf jq tree vim; do
     # shellcheck disable=SC2086
-    trouve="$(un_de $groupe)" || echec "outil absent : $groupe"
-    ok "outil $trouve"
+    if trouve="$(un_de $groupe)"; then
+        ok "outil $trouve"
+    elif [[ "$tolere" == *" ${groupe%% *} "* ]]; then
+        echo "info ${groupe%% *} absent des dépôts de cette distribution"
+    else
+        echec "outil absent : $groupe"
+    fi
 done
 if command -v delta >/dev/null; then ok "outil delta"; else echo "info delta absent de cette distribution"; fi
 
@@ -49,13 +63,19 @@ verifier_zsh() {
 verifier_zsh disabled "zstyle -s ':omz:update' mode m; print -r -- \$m"
 verifier_zsh "1 1" 'print -r -- ${+functions[_zsh_highlight]} ${+functions[_zsh_autosuggest_start]}'
 lu="$(zsh_de 'print -r -- ${aliases[ls]%% *}' | tail -n 1)"
-[[ "$lu" == eza || "$lu" == exa ]] || echec "alias ls : « $lu »"
+if un_de eza exa >/dev/null; then
+    [[ "$lu" == eza || "$lu" == exa ]] || echec "alias ls : « $lu »"
+else
+    [[ "$lu" == ls ]] || echec "alias ls sans eza : « $lu »"
+fi
 ok "ls passe par $lu"
 lu="$(zsh_de 'print -r -- ${${aliases[cat]%% *}:t}' | tail -n 1)"
 [[ "$lu" == bat* ]] || echec "alias cat : « $lu »"
 ok "cat passe par $lu"
 verifier_zsh 1 'print -r -- ${+widgets[fzf-history-widget]}'
-verifier_zsh 1 'print -r -- $(( ${+functions[z]} || ${+aliases[z]} ))'
+if command -v zoxide >/dev/null; then
+    verifier_zsh 1 'print -r -- $(( ${+functions[z]} || ${+aliases[z]} ))'
+fi
 if command -v nvim >/dev/null; then
     verifier_zsh nvim 'print -r -- $EDITOR'
     lu="$(runuser -u "$compte" -- env HOME="$maison" nvim --headless \
@@ -88,8 +108,8 @@ else
     [[ -x /usr/local/bin/avalon-motd && -r /etc/profile.d/avalon-motd.sh ]] || echec "MOTD absent"
     /usr/local/bin/avalon-motd >/dev/null || echec "MOTD"
     lu="$(runuser -u "$compte" -- env HOME="$maison" TERMINAL_SANS_TMUX=1 zsh -l -i -c true 2>&1)"
-    grep -q "AVALON NETWORK" <<<"$lu" || echec "le MOTD ne s'affiche pas à la connexion"
-    ok "MOTD (profile.d, affiché à la connexion)"
+    [[ "$(grep -c "AVALON NETWORK" <<<"$lu")" == 1 ]] || echec "le MOTD ne s'affiche pas une fois à la connexion"
+    ok "MOTD (profile.d, affiché une fois à la connexion)"
 fi
 for m in /etc/update-motd.d/05-avalon /usr/local/bin/avalon-motd; do
     [[ -x "$m" ]] || continue
@@ -104,12 +124,14 @@ ok "tmux lit sa configuration"
 
 # MOTD dans un terminal du bureau : sans tmux, à l'ouverture ; avec tmux, dans
 # la première fenêtre de la session seulement.
-zsh_de 'true' | grep -q "AVALON NETWORK" || echec "MOTD absent d'un terminal sans tmux"
-ok "MOTD à l'ouverture d'un terminal sans tmux"
+lu="$(zsh_de 'true')"
+[[ "$(grep -c "AVALON NETWORK" <<<"$lu")" == 1 ]] || echec "MOTD absent ou répété dans un terminal sans tmux"
+ok "MOTD une fois à l'ouverture d'un terminal sans tmux"
 tmux_de() { runuser -u "$compte" -- env HOME="$maison" TERM=xterm-256color tmux -L verif-motd "$@"; }
 tmux_de new-session -d -s essai -x 120 -y 40
 sleep 3
-tmux_de capture-pane -p -t essai:1 | grep -q "AVALON NETWORK" || { tmux_de kill-server; echec "MOTD absent de la première fenêtre tmux"; }
+[[ "$(tmux_de capture-pane -p -t essai:1 | grep -c "AVALON NETWORK")" == 1 ]] \
+    || { tmux_de kill-server; echec "MOTD absent ou répété dans la première fenêtre tmux"; }
 tmux_de new-window -t essai
 sleep 3
 if tmux_de capture-pane -p -t essai:2 | grep -q "AVALON NETWORK"; then
